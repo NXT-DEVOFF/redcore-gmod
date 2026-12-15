@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1200, initial-scale=1">
+<title>REDCORE — bannière</title>
+<style>
+  :root {
+    --bg: #06070a;
+    --panel: #0d0f14;
+    --line: rgba(255, 255, 255, 0.11);
+    --muted: #9a9da8;
+    --soft: #c9cbd3;
+    --red: #ff2d4f;
+    --red-deep: #b30f2b;
+    --green: #62d6a4;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    width: 1200px;
+    height: 630px;
+    margin: 0;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  body {
+    position: relative;
+    color: #f4f4f6;
+    font-family: "Segoe UI Variable Display", "Segoe UI", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .bg {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(780px 540px at 83% 34%, rgba(255, 45, 79, 0.20), transparent 64%),
+      radial-gradient(620px 420px at 88% 105%, rgba(179, 15, 43, 0.16), transparent 70%),
+      radial-gradient(560px 420px at 6% 104%, rgba(255, 45, 79, 0.06), transparent 72%),
+      linear-gradient(135deg, #08090d 0%, #06070a 58%, #08080b 100%);
+  }
+  .grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+    background-size: 48px 48px;
+    -webkit-mask-image: radial-gradient(900px 650px at 72% 42%, #000 0%, transparent 88%);
+    mask-image: radial-gradient(900px 650px at 72% 42%, #000 0%, transparent 88%);
+  }
+  .grid::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(255, 45, 79, 0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 45, 79, 0.045) 1px, transparent 1px);
+    background-size: 240px 240px;
+    -webkit-mask-image: radial-gradient(620px 500px at 80% 40%, #000, transparent 78%);
+    mask-image: radial-gradient(620px 500px at 80% 40%, #000, transparent 78%);
+  }
+  .vignette {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(120% 100% at 50% 48%, transparent 42%, rgba(0, 0, 0, 0.58) 100%);
+  }
+  .red-orbit {
+    position: absolute;
+    width: 720px;
+    height: 720px;
+    right: -230px;
+    top: -80px;
+    border: 1px solid rgba(255, 45, 79, 0.17);
+    border-radius: 50%;
+    transform: rotate(-18deg);
+  }
+  .red-orbit::before,
+  .red-orbit::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .red-orbit::before { inset: 64px; }
+  .red-orbit::after { inset: 148px; border-color: rgba(255, 45, 79, 0.12); }
+  .diagonal {
+    position: absolute;
+    width: 760px;
+    height: 1px;
+    right: -150px;
+    top: 452px;
+    background: linear-gradient(90deg, transparent, rgba(255, 45, 79, 0.55), transparent);
+    transform: rotate(-29deg);
+    filter: blur(0.2px);
+  }
+  .content {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    padding: 42px 56px 38px;
+    display: flex;
+    flex-direction: column;
+  }
+  .topbar {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .mark {
+    width: 34px;
+    height: 34px;
+    border: 1px solid rgba(255, 45, 79, 0.75);
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: -0.06em;
+    background: linear-gradient(145deg, rgba(255, 45, 79, 0.22), rgba(255, 45, 79, 0.03));
+    box-shadow: 0 0 24px rgba(255, 45, 79, 0.14), inset 0 0 14px rgba(255, 45, 79, 0.08);
+  }
+  .brand-copy { display: flex; flex-direction: column; gap: 3px; }
+  .brand-name {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.24em;
+    line-height: 1;
+  }
+  .brand-sub {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 8px;
+    letter-spacing: 0.26em;
+    color: #7d808b;
+    line-height: 1;
+  }
+  .top-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-top: 6px;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 9px;
+    letter-spacing: 0.19em;
+    color: #7d808b;
+  }
+  .top-meta .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--red);
+    box-shadow: 0 0 12px rgba(255, 45, 79, 0.9);
+  }
+  .main {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 26px;
+    padding-top: 8px;
+  }
+  .copy {
+    width: 642px;
+    padding-left: 2px;
+  }
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.23em;
+    color: var(--red);
+    text-transform: uppercase;
+  }
+  .eyebrow::before {
+    content: "";
+    width: 24px;
+    height: 1px;
+    background: var(--red);
+    box-shadow: 0 0 10px rgba(255, 45, 79, 0.7);
+  }
+  h1 {
+    margin: 13px 0 14px -4px;
+    font-size: 108px;
+    line-height: 0.86;
+    font-weight: 900;
+    letter-spacing: -0.065em;
+    white-space: nowrap;
+  }
+  h1 .red {
+    color: var(--red);
+    text-shadow: 0 0 46px rgba(255, 45, 79, 0.22);
+  }
+  .subtitle {
+    margin: 0;
+    font-size: 23px;
+    line-height: 1.38;
+    font-weight: 400;
+    color: #c4c6ce;
+    letter-spacing: -0.012em;
+    max-width: 590px;
+  }
+  .subtitle strong {
+    color: #fff;
+    font-weight: 600;
+  }
+  .stats {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    margin-top: 27px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 15px 0 14px;
+    width: 570px;
+  }
+  .stat {
+    flex: 1;
+    padding-right: 20px;
+  }
+  .stat + .stat {
+    border-left: 1px solid rgba(255, 255, 255, 0.10);
+    padding-left: 20px;
+  }
+  .stat-value {
+    font-size: 25px;
+    line-height: 1;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+  .stat-value span {
+    color: var(--red);
+    font-size: 12px;
+    vertical-align: top;
+    margin-left: 2px;
+    letter-spacing: 0;
+  }
+  .stat-label {
+    margin-top: 7px;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 8px;
+    letter-spacing: 0.16em;
+    color: #8c8f99;
+    white-space: nowrap;
+  }
+  .footline {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin-top: 18px;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 10px;
+    letter-spacing: 0.10em;
+    color: #9295a0;
+  }
+  .footline .pulse {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 11px rgba(98, 214, 164, 0.8);
+  }
+  .footline .sep {
+    width: 18px;
+    height: 1px;
+    background: rgba(255, 255, 255, 0.18);
+  }
+  .footline .url { color: #e6e7ea; }
+  .footline .prod { color: #666a75; margin-left: auto; }
+  .visual {
+    position: relative;
+    width: 448px;
+    height: 424px;
+    flex: 0 0 448px;
+    margin-top: -2px;
+  }
+  .visual .halo {
+    position: absolute;
+    width: 380px;
+    height: 380px;
+    left: 40px;
+    top: 20px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 45, 79, 0.16), transparent 66%);
+    filter: blur(14px);
+  }
+  .visual .frame-back {
+    position: absolute;
+    inset: 22px -2px 8px 26px;
+    border: 1px solid rgba(255, 45, 79, 0.22);
+    border-radius: 17px;
+    transform: rotate(3.2deg);
+  }
+  .panel {
+    position: absolute;
+    inset: 12px 8px 16px 10px;
+    padding: 19px 20px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 15px;
+    background:
+      linear-gradient(145deg, rgba(27, 29, 36, 0.93), rgba(10, 11, 15, 0.98) 64%);
+    box-shadow:
+      0 28px 70px rgba(0, 0, 0, 0.55),
+      0 0 0 1px rgba(255, 45, 79, 0.04) inset,
+      0 0 44px rgba(255, 45, 79, 0.06);
+    transform: rotate(-1.8deg);
+    overflow: hidden;
+  }
+  .panel::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 20px;
+    right: 20px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 45, 79, 0.85), transparent);
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 8px;
+    letter-spacing: 0.16em;
+    color: #8b8e98;
+  }
+  .panel-head .live {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #d8d9de;
+  }
+  .panel-head .live i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--red);
+    box-shadow: 0 0 10px rgba(255, 45, 79, 0.9);
+  }
+  .panel-kicker {
+    margin-top: 22px;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 8px;
+    letter-spacing: 0.18em;
+    color: #777b87;
+  }
+  .panel-title {
+    display: flex;
+    align-items: flex-end;
+    gap: 13px;
+    margin-top: 4px;
+  }
+  .panel-title .number {
+    font-size: 64px;
+    line-height: 0.86;
+    font-weight: 800;
+    letter-spacing: -0.06em;
+    color: #fff;
+  }
+  .panel-title .number em {
+    color: var(--red);
+    font-style: normal;
+  }
+  .panel-title .number .live-tag {
+    margin-left: 5px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    vertical-align: 26px;
+    color: var(--red);
+  }
+  .panel-title .label {
+    padding-bottom: 7px;
+    font-size: 9px;
+    line-height: 1.5;
+    letter-spacing: 0.15em;
+    color: #a0a3ad;
+    text-transform: uppercase;
+  }
+  .progress {
+    height: 3px;
+    margin-top: 15px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.09);
+    overflow: hidden;
+  }
+  .progress i {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(90deg, var(--red-deep), var(--red));
+    box-shadow: 0 0 15px rgba(255, 45, 79, 0.7);
+  }
+  .mini-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .mini {
+    min-height: 60px;
+    padding: 10px 11px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.025);
+  }
+  .mini .k {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 7px;
+    letter-spacing: 0.15em;
+    color: #777b86;
+  }
+  .mini .v {
+    margin-top: 7px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #e7e8ec;
+  }
+  .mini .v .ok { color: var(--green); margin-right: 5px; }
+  .module-cloud {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 15px;
+  }
+  .module-cloud span {
+    padding: 5px 7px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.025);
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 7px;
+    letter-spacing: 0.08em;
+    color: #9b9ea8;
+  }
+  .module-cloud span.hot {
+    color: #ffb6c2;
+    border-color: rgba(255, 45, 79, 0.26);
+    background: rgba(255, 45, 79, 0.07);
+  }
+  .panel-terminal {
+    position: absolute;
+    left: 20px;
+    right: 20px;
+    bottom: 15px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 7px;
+    letter-spacing: 0.06em;
+    color: #6e727e;
+  }
+  .panel-terminal b { color: var(--green); font-weight: 400; }
+  .panel-terminal .prompt { color: var(--red); }
+  .panel-terminal .right { margin-left: auto; color: #555965; }
+  .corner {
+    position: absolute;
+    width: 15px;
+    height: 15px;
+    border-color: rgba(255, 45, 79, 0.75);
+    border-style: solid;
+    z-index: 3;
+  }
+  .corner.tl { top: 7px; left: 4px; border-width: 1px 0 0 1px; }
+  .corner.br { right: 2px; bottom: 9px; border-width: 0 1px 1px 0; }
+  .badge-edge {
+    position: absolute;
+    left: 56px;
+    bottom: 24px;
+    width: 120px;
+    height: 1px;
+    background: linear-gradient(90deg, var(--red), transparent);
+  }
+</style>
+</head>
+<body>
+  <div class="bg"></div>
+  <div class="grid"></div>
+  <div class="red-orbit"></div>
+  <div class="diagonal"></div>
+  <div class="vignette"></div>
+
+  <main class="content">
+    <header class="topbar">
+      <div class="brand">
+        <div class="mark">RC</div>
+        <div class="brand-copy">
+          <div class="brand-name">REDCORE</div>
+          <div class="brand-sub">COMMAND CENTER</div>
+        </div>
+      </div>
+      <div class="top-meta"><span class="dot"></span> GARRY'S MOD · DARKRP · PRODUCTION</div>
+    </header>
+
+    <div class="main">
+      <section class="copy">
+        <div class="eyebrow">Panneau d'administration réseau</div>
+        <h1><span>RED</span><span class="red">CORE</span></h1>
+        <p class="subtitle">Serveurs, joueurs, modération, Lua et Discord.<br><strong>Un seul centre de commandement.</strong></p>
+
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-value">27<span>◆</span></div>
+            <div class="stat-label">MODULES LIVE</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value">05</div>
+            <div class="stat-label">RÔLES SYSTÈME</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value">02</div>
+            <div class="stat-label">INTÉGRATIONS</div>
+          </div>
+        </div>
+
+        <div class="footline">
+          <span class="pulse"></span>
+          <span>API HEALTH 200</span>
+          <span class="sep"></span>
+          <span class="url">redcore.bl-host.site</span>
+          <span class="prod">PRODUCTION · 13.11.2026</span>
+        </div>
+      </section>
+
+      <section class="visual" aria-label="Aperçu de l'interface REDCORE">
+        <div class="halo"></div>
+        <div class="frame-back"></div>
+        <div class="corner tl"></div>
+        <div class="corner br"></div>
+        <div class="panel">
+          <div class="panel-head">
+            <span class="live"><i></i> REDCORE / LIVE</span>
+            <span>RC // 01</span>
+          </div>
+
+          <div class="panel-kicker">APERÇU DU PANNEAU</div>
+          <div class="panel-title">
+            <div class="number">27<span class="live-tag">LIVE</span></div>
+            <div class="label">modules<br>actifs</div>
+          </div>
+          <div class="progress"><i></i></div>
+
+          <div class="mini-grid">
+            <div class="mini">
+              <div class="k">SERVEURS</div>
+              <div class="v">PTERODACTYL</div>
+            </div>
+            <div class="mini">
+              <div class="k">SÉCURITÉ</div>
+              <div class="v">RBAC · 2FA</div>
+            </div>
+            <div class="mini">
+              <div class="k">AGENT</div>
+              <div class="v"><span class="ok">●</span> LUA · HTTP</div>
+            </div>
+            <div class="mini">
+              <div class="k">DISCORD</div>
+              <div class="v"><span class="ok">●</span> OAUTH · SLASH</div>
+            </div>
+          </div>
+
+          <div class="module-cloud">
+            <span class="hot">ANTICHEAT</span>
+            <span>SANCTIONS</span>
+            <span>TICKETS</span>
+            <span>ANALYTICS</span>
+            <span class="hot">DISCORD</span>
+            <span>BACKUPS</span>
+          </div>
+
+          <div class="panel-terminal">
+            <span class="prompt">&gt;</span>
+            <span>api.health <b>200</b></span>
+            <span>·</span>
+            <span>pterodactyl.sync</span>
+            <span>·</span>
+            <span>discord.ready</span>
+            <span class="right">v0.1.0</span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <div class="badge-edge"></div>
+</body>
+</html>

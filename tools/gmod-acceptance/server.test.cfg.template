@@ -1,0 +1,36 @@
+// REDCORE — configuration de recette GMod.
+// Générée par `npm run gmod:prepare` : ne pas versionner le fichier rendu,
+// il contient le jeton agent et le mot de passe du serveur de test.
+// Ce fichier est prévu pour un serveur TEST isolé, jamais pour la production.
+
+hostname "{{SERVER_NAME}}"
+sv_password "{{SERVER_PASSWORD}}"
+rcon_password ""
+sv_lan 0
+sv_region 255
+sv_hibernate_think 1
+sv_allowcslua 0
+sv_maxplayers 8
+
+// --- Agent REDCORE ---------------------------------------------------------
+redcore_api_url "{{API_URL}}"
+redcore_server_id "{{SERVER_ID}}"
+redcore_token "{{AGENT_TOKEN}}"
+redcore_staff_groups "superadmin,admin"
+redcore_allow_console 1
+redcore_allow_lua 0
+redcore_debug 1
+redcore_heartbeat_interval 5
+redcore_players_interval 5
+
+// --- Anticheat en mode recette --------------------------------------------
+// Seuils volontairement bas pour déclencher le scénario chat.spam.
+// Ne jamais copier ces valeurs sur un serveur de production.
+redcore_anticheat 1
+redcore_ac_speed_max 300
+redcore_ac_damage_max 100
+redcore_ac_headshot_ratio 0.85
+redcore_ac_min_hits 5
+redcore_ac_prop_limit 5
+redcore_ac_chat_limit 3
+redcore_ac_money_delta 1000

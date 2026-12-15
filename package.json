@@ -1,0 +1,47 @@
+{
+  "name": "redcore",
+  "version": "0.1.0",
+  "private": true,
+  "description": "REDCORE — plateforme de gestion, administration et securite d'un reseau Garry's Mod DarkRP",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c red,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm run dev --workspace @redcore/api",
+    "dev:web": "npm run dev --workspace @redcore/web",
+    "build": "npm run build --workspace @redcore/shared && npm run build --workspace @redcore/api && npm run build --workspace @redcore/web",
+    "typecheck": "npm run typecheck --workspace @redcore/shared && npm run typecheck --workspace @redcore/api && npm run typecheck --workspace @redcore/web",
+    "test": "npm run build --workspace @redcore/shared && node --test packages/shared/test/shared.test.mjs",
+    "smoke:prod": "node scripts/smoke-production.mjs",
+    "deploy:package": "node scripts/deploy-production.mjs package",
+    "deploy:prod": "node scripts/deploy-production.mjs deploy",
+    "deploy:rollback": "node scripts/deploy-production.mjs rollback",
+    "deploy:backups": "node scripts/deploy-production.mjs backups",
+    "e2e": "node scripts/e2e-critical.mjs",
+    "db:backup": "node scripts/db-backup.mjs",
+    "db:restore:test": "node scripts/db-restore-test.mjs",
+    "gmod:prepare": "node scripts/gmod-acceptance.mjs prepare",
+    "gmod:seed": "node scripts/gmod-acceptance.mjs seed",
+    "gmod:verify": "node scripts/gmod-acceptance.mjs verify",
+    "gmod:cleanup": "node scripts/gmod-acceptance.mjs cleanup",
+    "lint": "npm run lint --workspaces --if-present",
+    "prisma:generate": "npm run prisma:generate --workspace @redcore/api",
+    "db:migrate": "npm run db:migrate --workspace @redcore/api",
+    "db:deploy": "npm run db:deploy --workspace @redcore/api",
+    "db:seed": "npm run db:seed --workspace @redcore/api",
+    "db:seed:demo": "npm run db:seed:demo --workspace @redcore/api",
+    "db:studio": "npm run db:studio --workspace @redcore/api",
+    "setup:env": "node scripts/setup-env.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "9.2.1",
+    "playwright-core": "^1.65.1",
+    "ssh2": "^1.17.0",
+    "typescript": "5.9.2"
+  }
+}

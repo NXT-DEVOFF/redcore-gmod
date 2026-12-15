@@ -1,0 +1,176 @@
+# Addon REDCORE pour Garry's Mod
+
+## 1. Installation
+
+1. Copier le dossier `addon/redcore` dans `garrysmod/addons/redcore` du serveur.
+2. Ajouter dans `server.cfg` (ou la configuration de l'egg) :
+
+```cfg
+redcore_api_url      "https://redcore.bl-host.site"
+redcore_server_id    "IDENTIFIANT_DU_SERVEUR"
+redcore_token        "rcag_..."
+redcore_staff_groups "superadmin,admin"
+redcore_allow_console 1
+sv_hibernate_think   1
+```
+
+`sv_hibernate_think 1` est indispensable sur un serveur vide : sans lui, GMod
+hiberne et gèle les timers Lua, donc l’agent cesse d’envoyer les heartbeats.
+L’addon 0.2.0 le force aussi au démarrage de l’agent.
+
+3. Redémarrer le serveur. La console doit afficher `[REDCORE] Agent 0.2.0 demarre`.
+
+Le jeton se génère dans **Serveurs → (serveur) → Agent → Regenerer**. Il n'est affiché
+qu'une seule fois. Ne le placez jamais dans un fichier client ni dans un dépôt.
+
+### ConVars
+
+| ConVar | Défaut | Rôle |
+| --- | --- | --- |
+| `redcore_api_url` | vide | URL de base de l'API, sans `/api` |
+| `redcore_server_id` | vide | Identifiant du serveur dans REDCORE |
+| `redcore_token` | vide | Jeton agent `rcag_…` |
+| `redcore_staff_groups` | `superadmin,admin` | Groupes autorisés à ouvrir le menu |
+| `redcore_allow_console` | `1` | Autorise l'exécution console distante |
+| `redcore_allow_lua` | `0` | Autorise l'exécution des déploiements Lua approuvés depuis REDCORE |
+| `redcore_heartbeat_interval` | `15` | Secondes entre deux heartbeats (min. 5) |
+| `redcore_players_interval` | `10` | Secondes entre deux instantanés joueurs (min. 5) |
+| `redcore_debug` | `0` | Journalisation verbeuse |
+| `redcore_anticheat` | `1` | Active les détecteurs anticheat |
+| `redcore_ac_speed_max` | `850` | Vitesse horizontale maximale (unités/s) |
+| `redcore_ac_damage_max` | `300` | Dégâts unitaires maximaux |
+| `redcore_ac_headshot_ratio` | `0.85` | Ratio de tirs à la tête avant alerte |
+| `redcore_ac_min_hits` | `15` | Tirs minimum avant analyse du ratio |
+| `redcore_ac_prop_limit` | `25` | Props maximum sur 10 s |
+| `redcore_ac_chat_limit` | `8` | Messages maximum sur 10 s |
+| `redcore_ac_money_delta` | `250000` | Gain d'argent maximal sans transaction |
+
+`redcore_token` est une ConVar protégée en lecture client : l'addon ne la transmet jamais
+à un joueur.
+
+## 2. Ce que l'agent envoie
+
+| Requête | Fréquence | Contenu |
+| --- | --- | --- |
+| `POST /api/agent/heartbeat` | 15 s | version, carte, gamemode, joueurs, slots, FPS, uptime |
+| `POST /api/agent/players` | 10 s (+ sur connexion) | SteamID64, pseudo, métier, ping, argent, vie, armure, position, staff |
+| `POST /api/agent/console` | 5 s si file non vide | lignes `AGENT`, `COMMAND`, `SYSTEM` |
+| `POST /api/agent/detections` | 5 s ou sur alerte critique | détections anticheat (règle, SteamID, sévérité, preuves) |
+| `POST /api/agent/events` | à l'événement | `ONLINE`, `OFFLINE`, `LUA_ERROR` |
+| `POST /api/agent/addons` | au démarrage | addons Workshop détectés |
+| `GET /api/agent/commands` | 5 s | commandes en attente |
+| `POST /api/agent/commands/:id/result` | après exécution | `DONE`/`FAILED` + sortie |
+| `GET /api/agent/sanctions` | 5 min | cache local des sanctions actives |
+
+Toutes les requêtes portent `x-redcore-server` et `x-redcore-token`.
+
+## 3. Commandes supportées
+
+| Type | Payload | Effet |
+| --- | --- | --- |
+| `console` | `{ command }` | `game.ConsoleCommand` (blocage de `quit`/`exit`, désactivable) |
+| `kick` | `{ steamId, reason }` | `Player:Kick` |
+| `message` | `{ steamId, text }` | message privé en chat |
+| `announce` | `{ text }` | annonce globale |
+| `teleport` | `{ steamId, x, y, z }` | téléportation administrative |
+| `slay` | `{ steamId }` | `Player:Kill` |
+| `freeze` / `unfreeze` | `{ steamId }` | `Player:Freeze` |
+| `set_job` | `{ steamId, job }` | changement de métier DarkRP (si DarkRP chargé) |
+| `sync_sanctions` | — | force la synchronisation des sanctions |
+
+`lua` (exécution ad-hoc) est **refusé par l'API** (`LUA_EXEC_DISABLED`) jusqu'au Studio et
+au pipeline de déploiement (Phase 5), qui exigeront une validation humaine.
+
+La sortie des commandes console n'est pas capturable en Lua. L'agent renvoie donc un
+accusé explicite, pas une sortie inventée.
+
+## 4. Sanctions et cache local
+
+- L'agent télécharge les sanctions actives toutes les 5 minutes et les conserve en
+  mémoire.
+- À la connexion, un `ban`, `tempban` ou `blacklist` actif entraîne une expulsion avec le
+  motif.
+- `mute` et `gag` bloquent le chat (`PlayerSay`), y compris après reconnexion tant que la
+  sanction est active.
+- Si le backend est indisponible, le dernier cache reste appliqué : les règles essentielles
+  survivent à une coupure.
+- L'agent applique les `ban`, `tempban` et `blacklist` à la connexion, bloque le chat
+  pour `mute`/`gag`, applique `jail` si DarkRP expose `arrest`/`unArrest` (libération
+  à expiration ou à révocation) et affiche `warn` en chat. Ces deux derniers points
+  restent à valider sur un serveur GMod réel.
+
+## 5. Menu en jeu
+
+Commandes : `/redcore`, `!redcore` ou `redcore_menu` (console).
+
+Onglets : `SELF`, `PLAYERS`, `REPORTS`, `SERVER`, `SETTINGS`, `TOOLS`, `ANTICHEAT`.
+L'onglet `ANTICHEAT` affiche l'état du moteur, le nombre de détections et la dernière
+alerte ; il ne permet aucune sanction automatique.
+
+- `PLAYERS` : liste en direct, expulsion, slay, freeze/unfreeze, téléportation vers le
+  joueur, ramener le joueur, message privé.
+- `REPORTS` : rappelle que `/report` crée un vrai ticket, consultable dans REDCORE > Tickets.
+- `SERVER` : nom, carte, gamemode, joueurs, état de l'agent, dernier heartbeat, préfixe du jeton et URL API.
+- `SETTINGS` : rappelle que la configuration se fait dans `server.cfg` et comment lancer le diagnostic.
+- `TOOLS` : copier son SteamID64, ouvrir le panneau, rafraîchir.
+
+Chaque action est **revalidée côté serveur** (`RC.IsStaff`, cible protégée si superadmin)
+et journalisée dans la file de console remontée au backend.
+
+## 6. Sécurité
+
+- Aucun secret dans les fichiers client ; le jeton reste en ConVar serveur.
+- `sv_permissions.lua` vérifie `IsSuperAdmin`/`IsAdmin`, les groupes configurés, puis ULX
+  si présent.
+- Les actions du menu ne peuvent pas viser un superadmin si l'auteur ne l'est pas.
+- Le backend revérifie les permissions web avant de créer une commande ; un agent
+  compromis ne peut pas élever un joueur.
+- Limite : les actions du menu ne créent pas encore d'entrée d'audit web ; elles sont
+  tracées dans la console du serveur (donc dans `ConsoleLog`). L'audit unifié arrive avec
+  le module de sanctions.
+
+## 7. Limites connues
+
+- Pas de capture d'écran ni d'observation secrète : non implémenté et hors périmètre
+  éthique du produit.
+- Les positions ne sont collectées que pour l'administration ; la rétention est contrôlée
+  par le backend (`METRICS_RETENTION_DAYS` pour les métriques, purge à venir pour les
+  positions historiques).
+- L'agent ne remplace pas le panel : il ajoute une voie de commande et de télémétrie.
+- L’addon 0.2.0 a été exécuté sur un serveur GMod réel de production : heartbeat
+  continu, `redcore_status`, commandes console et cycle `DONE` vérifiés. Les actions
+  nécessitant un joueur (jail, warn, sanctions à la connexion) restent à valider avec
+  un client GMod connecté.
+- Les détecteurs anticheat sont documentés dans `docs/ANTICHEAT.md` ; leur validation
+  avec un vrai joueur reste indispensable avant d'activer une action automatique.
+
+## 8. Recette avec un serveur de test
+
+La procédure complète pour préparer un serveur GMod `TEST`, un compte Steam
+dédié, les scénarios sanctions et anticheat, et les preuves PASS/FAIL est dans
+[GMOD-ACCEPTANCE.md](GMOD-ACCEPTANCE.md). Le kit est exposé par les commandes
+`npm run gmod:prepare`, `gmod:seed`, `gmod:verify` et `gmod:cleanup`.
+
+## 9. Dépannage et diagnostic
+
+Depuis la version 0.2.0, deux commandes serveur ne révèlent jamais le jeton complet :
+
+| Commande | Effet |
+| --- | --- |
+| `redcore_status` | Affiche l’URL API normalisée, le serveur, le préfixe du jeton, l’état en ligne, le dernier heartbeat, le dernier code HTTP et la dernière erreur. |
+| `redcore_test` | Envoie immédiatement un heartbeat et affiche le résultat HTTP. |
+| `redcore_restart` | Recharge la configuration après modification des ConVars. |
+
+`redcore_api_url` est normalisée : un slash final ou un suffixe `/api` est retiré
+proactivement, car l’addon ajoute lui-même `/api/agent`. Le message de démarrage
+le signale si une correction a eu lieu.
+
+| Symptôme | Cause probable |
+| --- | --- |
+| `Agent non configure` | ConVars absentes, URL sans `http(s)://`, identifiant trop court ou jeton ne commençant pas par `rcag_` (si renseignées après le démarrage : `redcore_restart`) |
+| `API HTTP 401` | Jeton révoqué, régénéré sur le site ou serveur mal identifié |
+| `API HTTP 404` | `redcore_api_url` pointe vers une mauvaise base ; l’URL doit être l’origine du site, sans `/api` |
+| `API HTTP 429` | Limiteur de l’API : attendre une minute |
+| Échec réseau | Le serveur GMod ne peut pas joindre l’URL publique (DNS, HTTPS, pare-feu) |
+| Menu vide | Agent non configuré (le menu reste utilisable) ou joueur sans groupe staff |
+| Aucune sanction | Table vide côté backend (normal en Phase 1) |

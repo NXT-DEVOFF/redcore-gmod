@@ -1,0 +1,105 @@
+{
+  "content": "🚀 **REDCORE — le centre de commandement de votre réseau Garry's Mod / DarkRP**\n\nPterodactyl, console, sanctions, Discord, économie, Lua… **un seul panel pour tout piloter.** Les données viennent réellement de vos serveurs et de l’agent Lua.\n\n🌐 **Démo :** https://redcore.bl-host.site\n💬 **Démo privée · licence commerciale · collaboration open source : MP.**",
+  "embeds": [
+    {
+      "author": {
+        "name": "REDCORE · COMMAND CENTER",
+        "url": "https://redcore.bl-host.site"
+      },
+      "title": "🚀 Le panel tout-en-un pour Garry's Mod / DarkRP",
+      "url": "https://redcore.bl-host.site",
+      "description": "**REDCORE** réunit l’administration, la modération et le pilotage de votre réseau dans une interface unique.\n\nDe Pterodactyl au Studio Lua, en passant par les sanctions, les tickets, l’anticheat et Discord : tout est conçu pour être utilisable au quotidien, avec de vraies données et des erreurs explicites quand une intégration manque.",
+      "color": 14753096,
+      "fields": [
+        {
+          "name": "🖥️ Serveurs",
+          "value": "Multi-serveurs, ressources Pterodactyl, console, démarrage/arrêt et maintenance.",
+          "inline": true
+        },
+        {
+          "name": "👥 Joueurs",
+          "value": "Sessions, positions live, Player Monitor, carte et heatmap.",
+          "inline": true
+        },
+        {
+          "name": "🛡️ Modération",
+          "value": "Sanctions, tickets, enquêtes, anticheat et journal d’audit.",
+          "inline": true
+        }
+      ],
+      "footer": {
+        "text": "REDCORE · 27 modules live · Production"
+      },
+      "timestamp": "2026-11-13T17:44:00+01:00"
+    },
+    {
+      "title": "⚙️ Ce qu’il y a déjà",
+      "description": "**27 modules livrés et actifs**, regroupés en six domaines. Pas de faux graphiques ni de boutons factices : les écrans sans données l’indiquent clairement.",
+      "color": 14753096,
+      "fields": [
+        {
+          "name": "🖥️ Infrastructure",
+          "value": "Pterodactyl avec clés chiffrées AES-256-GCM, multi-serveurs, métriques, maintenance et console avec chemin d’exécution explicite."
+        },
+        {
+          "name": "🛡️ Modération",
+          "value": "Bans, tempbans, mutes, gags, kicks, blacklists, jail et warn pris en charge par l’agent ; tickets, enquêtes, preuves et export PDF."
+        },
+        {
+          "name": "🧠 Anticheat",
+          "value": "15 règles partagées Lua/API/UI, score de risque plafonné à 100, déduplication 5 min et triage humain. Actions automatiques désactivées par défaut."
+        },
+        {
+          "name": "💰 DarkRP",
+          "value": "Économie, transactions, classes de richesse, anomalies, éditeur de métiers, génération/déploiement Lua et inventaire d’addons."
+        },
+        {
+          "name": "🧑‍💻 Développement",
+          "value": "Studio Lua, extraits versionnés, analyse lexicale, assistant IA avec extrait autorisé, déploiements avec approbation et rollback."
+        },
+        {
+          "name": "📊 Pilotage",
+          "value": "Analytics et export CSV, automatisations INTERVAL/EVENT/METRIC, sauvegardes avec empreinte SHA-256, notifications et audit."
+        },
+        {
+          "name": "🤖 Discord & API",
+          "value": "OAuth, commandes slash et interactions signées Ed25519 ; clés API LIVE/TEST, quotas horaires, révocation et documentation OpenAPI."
+        }
+      ],
+      "footer": {
+        "text": "REDCORE · API NestJS · Interface Next.js"
+      }
+    },
+    {
+      "title": "🔐 Sécurité, architecture et suite",
+      "description": "Une base sérieuse pour un réseau qui grandit, avec une roadmap claire pour la suite.",
+      "color": 14753096,
+      "fields": [
+        {
+          "name": "🔐 Sécurité",
+          "value": "JWT 15 min + refresh rotatif, cookies httpOnly, 2FA TOTP, RBAC vérifié côté backend, rate limiting, protection CSRF par Origin et secrets chiffrés AES-256-GCM."
+        },
+        {
+          "name": "🏗️ Stack",
+          "value": "Next.js · NestJS · TypeScript · Prisma · MariaDB · Socket.IO · addon Lua. Le navigateur ne parle qu’à l’origine Next.js ; l’API reste interne."
+        },
+        {
+          "name": "📌 État",
+          "value": "27/27 modules `live` · `/api/health` 200 · tests 8/8 · typecheck 0 erreur · build déployé en production le 13/11/2026."
+        },
+        {
+          "name": "🔭 Roadmap",
+          "value": "Portail joueur, récompenses et actualités, marketplace de modules, thèmes personnalisés, widgets, rapports sur mesure et streaming de la console Pterodactyl."
+        },
+        {
+          "name": "💬 Disponible",
+          "value": "Démo privée · licence commerciale · collaboration open source — MP pour en parler."
+        }
+      ],
+      "footer": {
+        "text": "REDCORE · redcore.bl-host.site · Déployé le 13/11/2026"
+      }
+    }
+  ],
+  "attachments": []
+}

@@ -1,0 +1,225 @@
+--[[ REDCORE — sv_commands.lua : execution des commandes de l'agent et du menu ]]
+
+local RC = REDCORE
+
+local CONSOLE_BLOCKLIST = {
+    quit = true,
+    exit = true,
+}
+
+local function findPlayer(steamId)
+    if not isstring(steamId) then return nil end
+    for _, ply in ipairs(player.GetAll()) do
+        if ply:SteamID64() == steamId then return ply end
+    end
+    return nil
+end
+
+local function text(value, maxLength)
+    if not isstring(value) then return nil end
+    local trimmed = string.Trim(value)
+    if trimmed == "" then return nil end
+    return string.Left(trimmed, maxLength or 512)
+end
+
+-- ------------------------------------------------------------ agent (web)
+
+--- Execute une commande delivree par le backend. Retourne ok, sortie.
+function RC.ExecuteCommand(command)
+    local kind = string.lower(tostring(command.type or ""))
+    local payload = istable(command.payload) and command.payload or {}
+    local config = RC.GetConfig()
+
+    if kind == "console" then
+        if not config.allowConsole then
+            return false, "Execution console desactivee par redcore_allow_console."
+        end
+        local line = text(payload.command, 500)
+        if not line then return false, "Commande vide." end
+        local first = string.lower(string.match(line, "^%s*(%S+)") or "")
+        if CONSOLE_BLOCKLIST[first] then
+            return false, "Commande bloquee par l'agent : " .. first
+        end
+        RC.QueueConsole(line, "COMMAND")
+        RC.Log("Commande console distante : %s", line)
+        game.ConsoleCommand(line .. "\n")
+        return true, "Commande transmise a la console serveur (la sortie n'est pas capturee par l'agent)."
+    end
+
+    if kind == "sync_sanctions" then
+        RC.RefreshSanctions()
+        return true, "Synchronisation des sanctions demandee."
+    end
+
+    if kind == "lua" then
+        if not config.allowLua then
+            return false, "Execution Lua desactivee. Activez redcore_allow_lua uniquement pour un serveur de test ou un deploiement approuve."
+        end
+        local code = payload.code
+        if not isstring(code) or code == "" then return false, "Code Lua vide." end
+        if #code > 180000 then return false, "Code Lua trop volumineux (180000 caracteres maximum)." end
+        local chunk, compileError = loadstring(code, "@redcore_deployment")
+        if not chunk then return false, "Compilation Lua refusee : " .. tostring(compileError) end
+        local ok, result = pcall(chunk)
+        if not ok then return false, "Execution Lua en echec : " .. tostring(result) end
+        RC.QueueConsole(
+            string.format("Deploiement Lua execute (version %s).", tostring(payload.version or "inconnue")),
+            "AGENT"
+        )
+        return true, "Extrait Lua compile et execute."
+    end
+
+    if kind == "files" then
+        local path = string.lower(tostring(payload.path or "addons"))
+        path = string.gsub(path, "/+$", "")
+        local validPath = path == "addons" or string.match(path, "^addons/[%w_%-%./]+$")
+        if not validPath or string.find(path, "..", 1, true) or string.find(path, "//", 1, true) then
+            return false, "Chemin refuse : seul le dossier addons est explorable."
+        end
+        local files, directories = file.Find(path .. "/*", "GAME")
+        local lines = {}
+        for _, directory in ipairs(directories or {}) do
+            table.insert(lines, directory .. "/")
+        end
+        for _, name in ipairs(files or {}) do
+            local size = file.Size(path .. "/" .. name, "GAME") or 0
+            table.insert(lines, string.format("%s (%d o)", name, size))
+        end
+        if #lines == 0 then
+            return true, "Dossier vide ou introuvable : " .. path
+        end
+        table.sort(lines)
+        return true, table.concat(lines, "\n")
+    end
+
+    if kind == "announce" then
+        local message = text(payload.text, 480)
+        if not message then return false, "Message vide." end
+        PrintMessage(HUD_PRINTTALK, "[REDCORE] " .. message)
+        RC.QueueConsole("Annonce : " .. message, "AGENT")
+        return true, "Annonce diffusee."
+    end
+
+    local target = findPlayer(payload.steamId)
+    if not target then
+        return false, "Joueur introuvable ou deconnecte."
+    end
+
+    if kind == "kick" then
+        local reason = text(payload.reason, 200) or "Decision administrative"
+        target:Kick("REDCORE — " .. reason)
+        RC.QueueConsole(string.format("Kick de %s : %s", target:Nick(), reason), "AGENT")
+        return true, "Joueur expulse."
+    end
+
+    if kind == "message" then
+        local message = text(payload.text, 480)
+        if not message then return false, "Message vide." end
+        target:ChatPrint("[REDCORE] " .. message)
+        return true, "Message transmis."
+    end
+
+    if kind == "teleport" then
+        local x, y, z = payload.x, payload.y, payload.z
+        if not (isnumber(x) and isnumber(y) and isnumber(z)) then
+            return false, "Coordonnees invalides."
+        end
+        target:SetPos(Vector(x, y, z))
+        return true, "Joueur teleporte."
+    end
+
+    if kind == "slay" then
+        target:Kill()
+        RC.QueueConsole(string.format("Slay de %s.", target:Nick()), "AGENT")
+        return true, "Joueur slay."
+    end
+
+    if kind == "freeze" then
+        target:Freeze(true)
+        return true, "Joueur fige."
+    end
+
+    if kind == "unfreeze" then
+        target:Freeze(false)
+        return true, "Joueur libere."
+    end
+
+    if kind == "set_job" then
+        if not (DarkRP and DarkRP.getJobByCommand) then
+            return false, "DarkRP n'est pas charge : changement de metier indisponible."
+        end
+        local jobName = text(payload.job, 64)
+        if not jobName then return false, "Metier non specifie." end
+        local job = DarkRP.getJobByCommand(jobName)
+        if not job then return false, "Metier inconnu : " .. jobName end
+        local ok = pcall(function()
+            target:changeTeam(job.teamID, true)
+        end)
+        if not ok then return false, "Changement de metier refuse par DarkRP." end
+        return true, "Metier applique."
+    end
+
+    return false, "Type de commande non supporte par cet agent : " .. kind
+end
+
+-- -------------------------------------------------------------- menu jeu
+
+--- Actions locales du menu Derma, toujours verifiees cote serveur.
+function RC.ExecuteMenuAction(actor, action, targetSteam, argument)
+    if not RC.IsStaff(actor) then
+        RC.Denied(actor, action)
+        return false, "Permissions insuffisantes."
+    end
+
+    local kind = string.lower(tostring(action or ""))
+    local target = findPlayer(targetSteam)
+
+    if kind == "refresh" then
+        return true, "Liste actualisee."
+    end
+
+    if not IsValid(target) then
+        return false, "Joueur introuvable."
+    end
+
+    if not RC.CanTarget(actor, target) then
+        return false, "Cible protegee."
+    end
+
+    local label = string.format("%s -> %s (%s)", actor:Nick(), target:Nick(), kind)
+
+    if kind == "kick" then
+        local reason = text(argument, 200) or "Decision administrative"
+        RC.QueueConsole(label .. " : " .. reason, "AGENT")
+        target:Kick("REDCORE — " .. reason)
+        return true, "Joueur expulse."
+    elseif kind == "slay" then
+        target:Kill()
+        RC.QueueConsole(label, "AGENT")
+        return true, "Joueur slay."
+    elseif kind == "freeze" then
+        target:Freeze(true)
+        RC.QueueConsole(label, "AGENT")
+        return true, "Joueur fige."
+    elseif kind == "unfreeze" then
+        target:Freeze(false)
+        RC.QueueConsole(label, "AGENT")
+        return true, "Joueur libere."
+    elseif kind == "goto" then
+        actor:SetPos(target:GetPos() + Vector(0, 0, 24))
+        RC.QueueConsole(label, "AGENT")
+        return true, "Teleportation effectuee."
+    elseif kind == "bring" then
+        target:SetPos(actor:GetPos() + Vector(0, 0, 24))
+        RC.QueueConsole(label, "AGENT")
+        return true, "Joueur ramene."
+    elseif kind == "message" then
+        local message = text(argument, 480)
+        if not message then return false, "Message vide." end
+        target:ChatPrint("[REDCORE] " .. message)
+        RC.QueueConsole(label, "AGENT")
+        return true, "Message transmis."
+    end
+
+    return false, "Action non supportee."
+end

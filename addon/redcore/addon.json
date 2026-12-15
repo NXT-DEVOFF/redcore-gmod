@@ -1,0 +1,7 @@
+{
+  "title": "REDCORE Agent",
+  "type": "servercontent",
+  "tags": ["admin", "fun"],
+  "ignore": ["*.md", "*.json"],
+  "description": "Agent de communication REDCORE : heartbeat, joueurs, console, commandes et menu staff en jeu."
+}

@@ -1,0 +1,1015 @@
+// REDCORE — schema de donnees
+// Cible : MySQL 8+ / MariaDB 10.6+ (utf8mb4)
+//
+// Le schema couvre l'ensemble des phases du cahier des charges. Les modeles
+// utilises par la Phase 1 et 2 sont cables dans l'API ; les autres sont
+// presents pour figer les relations, les index et les migrations. Aucune table
+// n'est peuplee de fausses donnees.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// IDENTITE / ACCES
+// ============================================================
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+
+model User {
+  id                 String     @id @default(cuid())
+  email              String     @unique
+  username           String     @unique
+  passwordHash       String
+  displayName        String
+  avatarUrl          String?
+  status             UserStatus @default(ACTIVE)
+  mustChangePassword Boolean    @default(false)
+  totpSecret         String?    @db.Text
+  totpEnabled        Boolean    @default(false)
+  totpRecoveryHashes Json?
+  roleId             String
+  lastLoginAt        DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  role              Role           @relation(fields: [roleId], references: [id])
+  sessions          Session[]
+  auditLogs         AuditLog[]
+  notifications     Notification[]
+  apiKeys           ApiKey[]
+  createdServers    GameServer[]   @relation("ServerCreator")
+  requestedCommands AgentCommand[] @relation("CommandRequester")
+  discordAccount    DiscordAccount?
+
+  @@index([roleId])
+  @@index([status])
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  name        String
+  description String   @db.Text
+  priority    Int      @default(0)
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  permissions RolePermission[]
+  users       User[]
+}
+
+model RolePermission {
+  id         String @id @default(cuid())
+  roleId     String
+  permission String @db.VarChar(64)
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permission])
+  @@index([permission])
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @db.VarChar(64)
+  ip         String?   @db.VarChar(64)
+  userAgent  String?   @db.VarChar(512)
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  name        String    @db.VarChar(120)
+  prefix      String    @unique @db.VarChar(24)
+  hash        String
+  permissions Json
+  environment String    @default("LIVE") @db.VarChar(8)
+  quotaPerHour Int      @default(600)
+  requestCount Int      @default(0)
+  windowStartedAt DateTime?
+  createdById String
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([createdById])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String?
+  actorLabel  String   @db.VarChar(190)
+  action      String   @db.VarChar(96)
+  targetType  String?  @db.VarChar(64)
+  targetId    String?  @db.VarChar(64)
+  metadata    Json?
+  ip          String?  @db.VarChar(64)
+  userAgent   String?  @db.VarChar(512)
+  createdAt   DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([actorId])
+  @@index([action])
+  @@index([targetType, targetId])
+}
+
+enum NotificationLevel {
+  INFO
+  SUCCESS
+  WARNING
+  CRITICAL
+}
+
+model Notification {
+  id        String            @id @default(cuid())
+  userId    String
+  level     NotificationLevel @default(INFO)
+  title     String            @db.VarChar(190)
+  body      String            @db.Text
+  link      String?           @db.VarChar(512)
+  readAt    DateTime?
+  createdAt DateTime          @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([createdAt])
+}
+
+// ============================================================
+// SERVEURS DE JEU / AGENTS
+// ============================================================
+
+enum ServerEnvironment {
+  DEV
+  TEST
+  STAGING
+  PRODUCTION
+}
+
+enum ServerStatus {
+  UNKNOWN
+  ONLINE
+  OFFLINE
+  STARTING
+  STOPPING
+  MAINTENANCE
+}
+
+enum ConsoleStream {
+  SERVER
+  AGENT
+  SYSTEM
+  COMMAND
+  ERROR
+}
+
+enum ServerEventType {
+  ONLINE
+  OFFLINE
+  CRASH
+  AGENT_ERROR
+  LUA_ERROR
+  MAINTENANCE
+  CONFIG
+  DEPLOYMENT
+}
+
+enum EventSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+model GameServer {
+  id                  String            @id @default(cuid())
+  name                String            @db.VarChar(120)
+  slug                String            @unique @db.VarChar(64)
+  description         String?           @db.Text
+  environment         ServerEnvironment @default(PRODUCTION)
+  status              ServerStatus      @default(UNKNOWN)
+  ip                  String?           @db.VarChar(120)
+  port                Int?
+  region              String?           @db.VarChar(64)
+  maxPlayers          Int               @default(32)
+  mapName             String?           @db.VarChar(120)
+  gamemode            String?           @db.VarChar(120)
+  maintenance         Boolean           @default(false)
+  maintenanceNote     String?           @db.Text
+  agentTokenHash      String?
+  agentTokenPrefix    String?           @db.VarChar(24)
+  agentTokenCreatedAt DateTime?
+  agentLastSeenAt     DateTime?
+  agentVersion        String?           @db.VarChar(32)
+  lastOnlineAt        DateTime?
+  pterodactylServerId String?           @db.VarChar(32)
+  pterodactylIdentifier String?         @db.VarChar(64)
+  pterodactylNode     String?           @db.VarChar(120)
+  createdById         String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  createdBy   User?           @relation("ServerCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  metrics     ServerMetric[]
+  consoleLogs ConsoleLog[]
+  events      ServerEvent[]
+  commands    AgentCommand[]
+  addons      ServerAddon[]
+  sessions    PlayerSession[]
+
+  @@index([status])
+  @@index([environment])
+  @@index([agentLastSeenAt])
+}
+
+model ServerMetric {
+  id          String   @id @default(cuid())
+  serverId    String
+  cpuPercent  Float?
+  ramMb       Int?
+  diskMb      Int?
+  netInKb     Float?
+  netOutKb    Float?
+  players     Int      @default(0)
+  maxPlayers  Int      @default(0)
+  fps         Float?
+  tickrate    Float?
+  uptimeSec   Int?
+  luaErrors   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  server GameServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([serverId, createdAt])
+  @@index([createdAt])
+}
+
+model ConsoleLog {
+  id        String        @id @default(cuid())
+  serverId  String
+  stream    ConsoleStream @default(SERVER)
+  line      String        @db.Text
+  createdAt DateTime      @default(now())
+
+  server GameServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([serverId, createdAt])
+  @@index([createdAt])
+}
+
+model ServerEvent {
+  id        String          @id @default(cuid())
+  serverId  String
+  type      ServerEventType
+  severity  EventSeverity   @default(INFO)
+  message   String          @db.Text
+  metadata  Json?
+  createdAt DateTime        @default(now())
+
+  server GameServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([serverId, createdAt])
+  @@index([severity, createdAt])
+  @@index([createdAt])
+}
+
+model ServerAddon {
+  id          String   @id @default(cuid())
+  serverId    String
+  name        String   @db.VarChar(190)
+  version     String?  @db.VarChar(64)
+  workshopId  String?  @db.VarChar(64)
+  enabled     Boolean  @default(true)
+  detectedAt  DateTime @default(now())
+
+  server GameServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@unique([serverId, name])
+  @@index([serverId])
+  @@index([detectedAt])
+}
+
+enum AgentCommandType {
+  CONSOLE
+  LUA
+  FILES
+  KICK
+  MESSAGE
+  ANNOUNCE
+  TELEPORT
+  SLAY
+  FREEZE
+  UNFREEZE
+  SET_JOB
+  SYNC_SANCTIONS
+}
+
+enum AgentCommandStatus {
+  PENDING
+  DELIVERED
+  DONE
+  FAILED
+  EXPIRED
+}
+
+model AgentCommand {
+  id            String             @id @default(cuid())
+  serverId      String
+  type          AgentCommandType
+  payload       Json
+  status        AgentCommandStatus @default(PENDING)
+  output        String?            @db.Text
+  error         String?            @db.Text
+  requestedById String?
+  createdAt     DateTime           @default(now())
+  deliveredAt   DateTime?
+  completedAt   DateTime?
+
+  server      GameServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  requestedBy User?      @relation("CommandRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+
+  @@index([serverId, status, createdAt])
+  @@index([createdAt])
+}
+
+// ============================================================
+// JOUEURS
+// ============================================================
+
+model Player {
+  id               String   @id @default(cuid())
+  steamId          String   @unique @db.VarChar(20)
+  steamId32        String?  @unique @db.VarChar(16)
+  name             String   @db.VarChar(120)
+  avatarUrl        String?  @db.VarChar(512)
+  firstSeenAt      DateTime @default(now())
+  lastSeenAt       DateTime @default(now())
+  totalPlaytimeSec Int      @default(0)
+  lastServerId     String?  @db.VarChar(32)
+  riskScore        Int      @default(0)
+  notes            String?  @db.Text
+  tags             Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  sessions   PlayerSession[]
+  identities PlayerIdentity[]
+  jobStats   PlayerJobStat[]
+
+  @@index([lastSeenAt])
+  @@index([name])
+  @@index([firstSeenAt])
+  @@index([lastServerId])
+}
+
+model PlayerIdentity {
+  id          String   @id @default(cuid())
+  playerId    String
+  name        String   @db.VarChar(120)
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, name])
+  @@index([name])
+}
+
+model PlayerSession {
+  id          String    @id @default(cuid())
+  playerId    String
+  serverId    String
+  startedAt   DateTime  @default(now())
+  endedAt     DateTime?
+  durationSec Int?
+  // Conserve pour l'audit uniquement : ne sert jamais a fusionner des comptes.
+  ip          String?   @db.VarChar(64)
+
+  player Player     @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  server GameServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([playerId, startedAt])
+  @@index([serverId, endedAt])
+  @@index([startedAt])
+  @@index([serverId, startedAt])
+}
+
+model PlayerJobStat {
+  id       String @id @default(cuid())
+  playerId String
+  job      String @db.VarChar(120)
+  seconds  Int    @default(0)
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, job])
+  @@index([seconds])
+}
+
+/// Echantillons de position durables pour la carte et la heatmap. L'agent
+/// envoie un instantane toutes les 60 secondes ; la retention est pilotee par
+/// la maintenance.
+model PlayerPositionSample {
+  id         String   @id @default(cuid())
+  serverId   String   @db.VarChar(32)
+  steamId    String   @db.VarChar(20)
+  playerName String   @db.VarChar(120)
+  job        String?  @db.VarChar(120)
+  map        String?  @db.VarChar(120)
+  x          Float
+  y          Float
+  z          Float
+  sampledAt  DateTime @default(now())
+
+  @@index([serverId, sampledAt])
+  @@index([steamId, sampledAt])
+  @@index([sampledAt])
+}
+
+// ============================================================
+// MODERATION (Phase 3 — schema pret, interface a venir)
+// ============================================================
+
+enum SanctionType {
+  BAN
+  TEMPBAN
+  MUTE
+  GAG
+  JAIL
+  WARN
+  KICK
+  BLACKLIST
+}
+
+enum SanctionScope {
+  SERVER
+  NETWORK
+}
+
+model Sanction {
+  id            String        @id @default(cuid())
+  type          SanctionType
+  scope         SanctionScope @default(NETWORK)
+  steamId       String        @db.VarChar(20)
+  playerId      String?       @db.VarChar(32)
+  serverId      String?       @db.VarChar(32)
+  reason        String        @db.Text
+  evidence      String?       @db.Text
+  ip            String?       @db.VarChar(64)
+  createdById   String?       @db.VarChar(32)
+  createdByLabel String       @db.VarChar(190)
+  expiresAt     DateTime?
+  revokedAt     DateTime?
+  revokedByLabel String?      @db.VarChar(190)
+  revokedReason String?       @db.Text
+  createdAt     DateTime      @default(now())
+
+  @@index([steamId, createdAt])
+  @@index([expiresAt])
+  @@index([type])
+  @@index([createdAt])
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+model Ticket {
+  id           String         @id @default(cuid())
+  number       Int            @unique @default(autoincrement())
+  subject      String         @db.VarChar(190)
+  category     String         @db.VarChar(64)
+  status       TicketStatus   @default(OPEN)
+  priority     TicketPriority @default(NORMAL)
+  playerId     String?        @db.VarChar(32)
+  serverId     String?        @db.VarChar(32)
+  createdById  String?        @db.VarChar(32)
+  createdByLabel String       @db.VarChar(190)
+  assignedToId String?        @db.VarChar(32)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  closedAt     DateTime?
+
+  messages TicketMessage[]
+
+  @@index([status, priority])
+  @@index([createdAt])
+}
+
+model TicketMessage {
+  id          String   @id @default(cuid())
+  ticketId    String
+  authorId    String?  @db.VarChar(32)
+  authorLabel String   @db.VarChar(190)
+  body        String   @db.Text
+  internal    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+}
+
+enum CaseStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING
+  RESOLVED
+  ARCHIVED
+}
+
+enum CasePriority {
+  LOW
+  NORMAL
+  HIGH
+  CRITICAL
+}
+
+enum CaseEntryKind {
+  NOTE
+  LOG
+  EVIDENCE
+  COMMENT
+  STATUS_CHANGE
+  ACCESS
+}
+
+model InvestigationCase {
+  id           String       @id @default(cuid())
+  reference    String       @unique @db.VarChar(32)
+  title        String       @db.VarChar(190)
+  summary      String       @db.Text
+  status       CaseStatus   @default(OPEN)
+  priority     CasePriority @default(NORMAL)
+  createdById  String?      @db.VarChar(32)
+  assignedToId String?      @db.VarChar(32)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  closedAt     DateTime?
+
+  entries CaseEntry[]
+  access  CaseAccess[]
+
+  @@index([status, priority])
+}
+
+/// Autorisation nominative sur un dossier. Un dossier reste visible par son
+/// createur, son responsable et les porteurs du joker ; les autres comptes
+/// doivent y etre explicitement ajoutes.
+model CaseAccess {
+  id        String   @id @default(cuid())
+  caseId    String
+  userId    String   @db.VarChar(32)
+  level     String   @default("VIEW") @db.VarChar(8)
+  createdAt DateTime @default(now())
+
+  case InvestigationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@unique([caseId, userId])
+  @@index([userId])
+}
+
+model CaseEntry {
+  id        String        @id @default(cuid())
+  caseId    String
+  kind      CaseEntryKind @default(NOTE)
+  authorId  String?       @db.VarChar(32)
+  body      String        @db.Text
+  url       String?       @db.VarChar(1024)
+  internal  Boolean       @default(true)
+  createdAt DateTime      @default(now())
+
+  case InvestigationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, createdAt])
+}
+
+// ============================================================
+// DARKRP (Phase 4)
+// ============================================================
+
+enum JobStatus {
+  DRAFT
+  PENDING_REVIEW
+  LIVE
+  ARCHIVED
+}
+
+model DarkrpJob {
+  id          String    @id @default(cuid())
+  key         String    @unique @db.VarChar(64)
+  name        String    @db.VarChar(120)
+  description String?   @db.Text
+  category    String?   @db.VarChar(64)
+  salary      Int       @default(0)
+  maxPlayers  Int       @default(0)
+  model       String?   @db.VarChar(190)
+  color       String?   @db.VarChar(32)
+  weapons     Json?
+  commands    Json?
+  payload     Json?
+  status      JobStatus @default(DRAFT)
+  version     Int       @default(1)
+  serverId    String?   @db.VarChar(32)
+  createdById String?   @db.VarChar(32)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status])
+}
+
+/// Transactions observees par l'agent. `amount` est signe : positif = entree
+/// d'argent, negatif = depense. Aucune transaction n'est inventee par l'API.
+model EconomyTransaction {
+  id           String   @id @default(cuid())
+  serverId     String   @db.VarChar(32)
+  steamId      String   @db.VarChar(20)
+  playerName   String   @db.VarChar(120)
+  amount       Int
+  balanceAfter Int?
+  kind         String   @db.VarChar(40) @default("OBSERVED")
+  reason       String?  @db.VarChar(500)
+  externalId   String?  @db.VarChar(120)
+  occurredAt   DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  @@unique([serverId, externalId])
+  @@index([serverId, occurredAt])
+  @@index([steamId, occurredAt])
+  @@index([kind, occurredAt])
+  @@index([occurredAt])
+  @@index([createdAt])
+}
+
+/// Extraits Lua du studio. Le contenu n'est jamais execute par l'API ; il est
+/// stocke, analyse lexicalement et peut etre relu par un operateur.
+model LuaSnippet {
+  id            String   @id @default(cuid())
+  name          String   @db.VarChar(120)
+  description   String?  @db.VarChar(500)
+  content       String   @db.LongText
+  analysis      Json?
+  version       Int      @default(1)
+  createdById   String?  @db.VarChar(32)
+  createdByLabel String  @db.VarChar(190)
+  updatedById   String?  @db.VarChar(32)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([updatedAt])
+  @@index([name])
+}
+
+// ============================================================
+// DEVOPS / OPERATIONS
+// ============================================================
+
+enum DeploymentStatus {
+  PENDING
+  VALIDATED
+  APPROVED
+  DEPLOYING
+  SUCCEEDED
+  FAILED
+  ROLLED_BACK
+  CANCELLED
+}
+
+model Deployment {
+  id          String           @id @default(cuid())
+  serverId    String?
+  environment ServerEnvironment
+  version     String           @db.VarChar(64)
+  status      DeploymentStatus @default(PENDING)
+  notes       String?          @db.Text
+  artifactRef String?          @db.VarChar(512)
+  commandId   String?          @db.VarChar(32)
+  rollbackOfId String?         @db.VarChar(32)
+  createdById String?          @db.VarChar(32)
+  approvedById String?         @db.VarChar(32)
+  createdAt   DateTime         @default(now())
+  completedAt DateTime?
+  error       String?          @db.Text
+
+  @@index([environment, status])
+  @@index([commandId])
+  @@index([createdAt])
+}
+
+model Automation {
+  id          String    @id @default(cuid())
+  name        String    @db.VarChar(190)
+  description String?   @db.Text
+  enabled     Boolean   @default(false)
+  trigger     Json
+  conditions  Json?
+  actions     Json
+  lastRunAt   DateTime?
+  createdById String?   @db.VarChar(32)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  runs AutomationRun[]
+
+  @@index([enabled])
+}
+
+enum AutomationRunStatus {
+  SUCCEEDED
+  FAILED
+  SKIPPED
+}
+
+model AutomationRun {
+  id           String              @id @default(cuid())
+  automationId String
+  status       AutomationRunStatus @default(SUCCEEDED)
+  triggerLabel String              @db.VarChar(120)
+  detail       String?             @db.Text
+  actionsRun   Int                 @default(0)
+  startedAt    DateTime            @default(now())
+  finishedAt   DateTime?
+
+  automation Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+
+  @@index([automationId, startedAt])
+  @@index([startedAt])
+}
+
+enum BackupScope {
+  DATABASE
+  CONFIG
+  ADDONS
+  FILES
+  FULL
+}
+
+enum BackupStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+  VERIFIED
+  DELETED
+}
+
+model Backup {
+  id          String       @id @default(cuid())
+  label       String       @db.VarChar(190)
+  scope       BackupScope
+  status      BackupStatus @default(RUNNING)
+  sizeMb      Float?
+  location    String?      @db.VarChar(512)
+  checksum    String?      @db.VarChar(128)
+  payload     String?      @db.LongText
+  trigger     String       @default("MANUAL") @db.VarChar(16)
+  encrypted   Boolean      @default(true)
+  createdById String?      @db.VarChar(32)
+  createdAt   DateTime     @default(now())
+  completedAt DateTime?
+  verifiedAt  DateTime?
+  error       String?      @db.Text
+
+  @@index([createdAt])
+}
+
+// ============================================================
+// INTEGRATIONS / CATALOGUE DE MODULES
+// ============================================================
+
+model SiteBranding {
+  id          String   @id @db.VarChar(32)
+  name        String   @db.VarChar(80)
+  shortName   String   @db.VarChar(8)
+  tagline     String   @db.VarChar(190)
+  description String   @db.Text
+  logoDataUrl String?  @db.LongText
+  updatedById String?  @db.VarChar(32)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+enum PatchNoteStatus {
+  DRAFT
+  SENT
+  FAILED
+}
+
+enum PatchNoteAiProvider {
+  ZAI
+  OPENAI
+}
+
+/// Configuration unique de la generation de patch notes et du webhook Discord.
+model PatchNotesIntegration {
+  id                      String              @id @default(cuid())
+  encryptedDiscordWebhook String              @db.Text
+  encryptedAiApiKey       String              @db.Text
+  aiProvider              PatchNoteAiProvider @default(ZAI)
+  aiModel                 String              @db.VarChar(120) @default("glm-4-flash")
+  enabled                 Boolean             @default(true)
+  updatedById             String?             @db.VarChar(32)
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+}
+
+/// Patch note generee, conservee et eventuellement publiee sur Discord.
+model PatchNote {
+  id               String              @id @default(cuid())
+  version          String              @db.VarChar(64)
+  title            String              @db.VarChar(190)
+  source           String              @db.Text
+  content          String              @db.Text
+  status           PatchNoteStatus     @default(DRAFT)
+  provider         PatchNoteAiProvider
+  model            String              @db.VarChar(120)
+  discordMessageId String?             @db.VarChar(64)
+  error            String?             @db.Text
+  createdById      String?             @db.VarChar(32)
+  createdByLabel   String              @db.VarChar(190)
+  sentAt           DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@index([createdAt])
+  @@index([status, createdAt])
+}
+
+model PterodactylIntegration {
+  id                       String   @id @default(cuid())
+  baseUrl                  String   @db.VarChar(512)
+  encryptedApplicationKey  String   @db.Text
+  encryptedClientKey       String   @db.Text
+  enabled                  Boolean  @default(true)
+  updatedById              String?  @db.VarChar(32)
+  updatedAt                DateTime @updatedAt
+  createdAt                DateTime @default(now())
+}
+
+/// Application Discord (OAuth + bot). Les secrets sont chiffres AES-256-GCM.
+model DiscordIntegration {
+  id                    String    @id @default(cuid())
+  clientId              String    @db.VarChar(32)
+  encryptedClientSecret String    @db.Text
+  encryptedBotToken     String    @db.Text
+  publicKey             String    @db.VarChar(128)
+  guildId               String?   @db.VarChar(32)
+  enabled               Boolean   @default(true)
+  commandsRegisteredAt  DateTime?
+  updatedById           String?   @db.VarChar(32)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}
+
+/// Liaison volontaire entre un compte REDCORE et un compte Discord.
+model DiscordAccount {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  discordId  String   @unique @db.VarChar(32)
+  username   String   @db.VarChar(64)
+  globalName String?  @db.VarChar(120)
+  avatarUrl  String?  @db.VarChar(512)
+  linkedAt   DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([discordId])
+}
+
+model ModuleState {
+  id             String   @id @default(cuid())
+  moduleKey      String   @unique @db.VarChar(64)
+  enabled        Boolean  @default(true)
+  statusOverride String?  @db.VarChar(32)
+  settings       Json?
+  updatedById    String?  @db.VarChar(32)
+  updatedAt      DateTime @updatedAt
+}
+
+// ============================================================
+// ANTICHEAT / SECURITE (Phase 6)
+// ============================================================
+
+enum AnticheatSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AnticheatActionType {
+  NONE
+  KICK
+  FREEZE
+  SLAY
+}
+
+enum AnticheatDetectionStatus {
+  OPEN
+  CONFIRMED
+  DISMISSED
+}
+
+model AnticheatRule {
+  id          String              @id @default(cuid())
+  key         String              @unique @db.VarChar(64)
+  label       String              @db.VarChar(190)
+  description String?             @db.Text
+  category    String              @db.VarChar(32)
+  enabled     Boolean             @default(true)
+  weight      Int                 @default(10)
+  threshold   Int                 @default(3)
+  action      AnticheatActionType @default(NONE)
+  settings    Json?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  detections AnticheatDetection[]
+}
+
+model AnticheatDetection {
+  id              String                  @id @default(cuid())
+  ruleKey         String                  @db.VarChar(64)
+  serverId        String                  @db.VarChar(32)
+  playerId        String?                 @db.VarChar(32)
+  steamId         String                  @db.VarChar(20)
+  playerName      String                  @db.VarChar(120)
+  severity        AnticheatSeverity
+  score           Int                     @default(0)
+  status          AnticheatDetectionStatus @default(OPEN)
+  occurrences     Int                     @default(1)
+  message         String                  @db.Text
+  evidence        Json?
+  ip              String?                 @db.VarChar(64)
+  reviewedById    String?                 @db.VarChar(32)
+  reviewedByLabel String?                 @db.VarChar(190)
+  reviewedAt      DateTime?
+  reviewNote      String?                 @db.Text
+  firstSeenAt     DateTime                @default(now())
+  lastSeenAt      DateTime                @default(now())
+  createdAt       DateTime                @default(now())
+
+  rule AnticheatRule @relation(fields: [ruleKey], references: [key], onDelete: Cascade)
+
+  @@index([steamId, createdAt])
+  @@index([serverId, createdAt])
+  @@index([status, createdAt])
+  @@index([ruleKey, createdAt])
+  @@index([severity, createdAt])
+}
+
+/**
+ * Compteur de tentatives de connexion, par e-mail et par adresse IP.
+ * Les deux cles sont verifiees a chaque tentative : un attaquant ne peut pas
+ * contourner le verrouillage en changeant seulement d'e-mail ou d'IP.
+ */
+model LoginAttempt {
+  id             String    @id @default(cuid())
+  kind           String    @db.VarChar(16)
+  key            String    @db.VarChar(190)
+  attempts       Int       @default(0)
+  lockedUntil    DateTime?
+  firstAttemptAt DateTime  @default(now())
+  lastAttemptAt  DateTime  @default(now())
+  createdAt      DateTime  @default(now())
+
+  @@unique([kind, key])
+  @@index([lockedUntil])
+  @@index([lastAttemptAt])
+}

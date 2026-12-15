@@ -1,0 +1,39 @@
+# dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# builds
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+*.rar
+
+# environment / secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# local tooling (portable database, logs, temp)
+.tools/
+.tmp/
+.freebuff/
+.cloud-attachments/
+/logs/
+*.log
+coverage/
+
+# prisma generated client
+apps/api/prisma/generated/
+
+# editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

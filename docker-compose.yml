@@ -1,0 +1,44 @@
+# REDCORE — infrastructure locale / VPS
+# Demarrage : docker compose up -d
+# Le backend et le frontend se lancent separement (npm run dev).
+services:
+  db:
+    image: mariadb:11.4
+    container_name: redcore-db
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Definir MARIADB_ROOT_PASSWORD dans l'environnement}
+      MARIADB_DATABASE: redcore
+      MARIADB_USER: redcore
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?Definir MARIADB_PASSWORD dans l'environnement}
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - redcore-db:/var/lib/mysql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: redcore-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redcore-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  redcore-db:
+  redcore-redis:
