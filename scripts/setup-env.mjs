@@ -37,8 +37,14 @@ const generatePassword = (length) => {
 const jwtSecret = randomBytes(48).toString('base64url');
 const encryptionKey = randomBytes(32).toString('base64');
 const ownerPassword = generatePassword(20);
+const dbPassword = randomBytes(18).toString('base64url');
 
 let content = readFileSync(examplePath, 'utf8');
+if (!content.includes('mysql://redcore:CHANGE_ME@')) {
+  console.error('[setup-env] .env.example : DATABASE_URL ne contient pas le placeholder CHANGE_ME.');
+  process.exit(1);
+}
+content = content.replace('mysql://redcore:CHANGE_ME@', `mysql://redcore:${dbPassword}@`);
 content = content.replace(/^JWT_SECRET=.*$/m, `JWT_SECRET=${jwtSecret}`);
 content = content.replace(/^APP_ENCRYPTION_KEY=.*$/m, `APP_ENCRYPTION_KEY=${encryptionKey}`);
 content = content.replace(/^OWNER_PASSWORD=.*$/m, `OWNER_PASSWORD=${ownerPassword}`);
@@ -46,6 +52,7 @@ content = content.replace(/^OWNER_PASSWORD=.*$/m, `OWNER_PASSWORD=${ownerPasswor
 writeFileSync(targetPath, content, { encoding: 'utf8', mode: 0o600 });
 
 console.log('[setup-env] .env cree.');
+console.log('[setup-env] Mot de passe base genere dans DATABASE_URL (meme valeur a utiliser pour MARIADB_PASSWORD avec docker compose).');
 console.log('[setup-env] Compte proprietaire : owner@redcore.local');
 console.log(`[setup-env] Mot de passe proprietaire (a conserver maintenant) : ${ownerPassword}`);
 console.log('[setup-env] Modifiez OWNER_EMAIL / OWNER_PASSWORD avant le premier seed si besoin.');

@@ -1,5 +1,6 @@
 # REDCORE — infrastructure locale / VPS
-# Demarrage : docker compose up -d
+# Demarrage : definir MARIADB_ROOT_PASSWORD et MARIADB_PASSWORD (identique au mot de
+# passe de DATABASE_URL) dans l'environnement, puis : docker compose up -d
 # Le backend et le frontend se lancent separement (npm run dev).
 services:
   db:
