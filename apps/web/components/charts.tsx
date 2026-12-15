@@ -4,7 +4,7 @@ import * as React from 'react';
 import { formatHour } from '@/lib/format';
 import { cn } from './ui';
 
-const PALETTE = ['#e11d2e', '#4d9fff', '#2ecc71', '#f5a524'] as const;
+const PALETTE = ['var(--color-accent)', '#4d9fff', '#2ecc71', '#f5a524'] as const;
 
 export interface ChartSeries<T> {
   key: keyof T & string;
@@ -192,7 +192,7 @@ export function AreaChart<T extends Record<string, unknown>>({
 
 export function Sparkline({
   values,
-  color = '#e11d2e',
+  color = 'var(--color-accent)',
   height = 34,
   className,
 }: {
@@ -251,7 +251,7 @@ export function Donut({
           cy="48"
           r={radius}
           fill="none"
-          stroke="#e11d2e"
+          stroke="var(--color-accent)"
           strokeWidth="8"
           strokeLinecap="round"
           strokeDasharray={`${dash} ${circumference - dash}`}

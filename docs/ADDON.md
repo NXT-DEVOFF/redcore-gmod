@@ -16,9 +16,9 @@ sv_hibernate_think   1
 
 `sv_hibernate_think 1` est indispensable sur un serveur vide : sans lui, GMod
 hiberne et gèle les timers Lua, donc l’agent cesse d’envoyer les heartbeats.
-L’addon 0.2.0 le force aussi au démarrage de l’agent.
+L’addon 0.2.1 le force aussi au démarrage de l’agent.
 
-3. Redémarrer le serveur. La console doit afficher `[REDCORE] Agent 0.2.0 demarre`.
+3. Redémarrer le serveur. La console doit afficher `[REDCORE] Agent 0.2.1 demarre`.
 
 Le jeton se génère dans **Serveurs → (serveur) → Agent → Regenerer**. Il n'est affiché
 qu'une seule fois. Ne le placez jamais dans un fichier client ni dans un dépôt.
@@ -76,7 +76,11 @@ Toutes les requêtes portent `x-redcore-server` et `x-redcore-token`.
 | `slay` | `{ steamId }` | `Player:Kill` |
 | `freeze` / `unfreeze` | `{ steamId }` | `Player:Freeze` |
 | `set_job` | `{ steamId, job }` | changement de métier DarkRP (si DarkRP chargé) |
+| `give_money` | `{ steamId, amount, reason }` | prime en argent en jeu via `Player:addMoney` (si DarkRP chargé) |
 | `sync_sanctions` | — | force la synchronisation des sanctions |
+
+`give_money` (addon 0.2.1) appelle `Player:addMoney` de DarkRP et refuse l'action si
+DarkRP n'est pas chargé ; il n'a pas encore été exécuté dans un serveur GMod réel.
 
 `lua` (exécution ad-hoc) est **refusé par l'API** (`LUA_EXEC_DISABLED`) jusqu'au Studio et
 au pipeline de déploiement (Phase 5), qui exigeront une validation humaine.

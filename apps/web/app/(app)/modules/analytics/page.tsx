@@ -155,7 +155,7 @@ export default function AnalyticsPage(): React.ReactElement {
           <AreaChart
             points={points}
             series={[
-              { key: 'sessions', label: 'Sessions', color: '#e11d2e' },
+              { key: 'sessions', label: 'Sessions', color: 'var(--color-accent)' },
               { key: 'uniquePlayers', label: 'Joueurs uniques', color: '#4d9fff' },
               { key: 'newPlayers', label: 'Nouveaux', color: '#2ecc71' },
             ]}

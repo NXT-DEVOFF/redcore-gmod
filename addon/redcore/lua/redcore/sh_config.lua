@@ -10,7 +10,7 @@
 REDCORE = REDCORE or {}
 local RC = REDCORE
 
-RC.Version = "0.2.0"
+RC.Version = "0.2.1"
 
 if SERVER then
     CreateConVar("redcore_api_url", "", FCVAR_ARCHIVE, "URL de base de l'API REDCORE (ex. http://panel:4000)")

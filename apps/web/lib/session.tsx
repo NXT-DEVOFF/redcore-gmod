@@ -18,8 +18,10 @@ interface SessionContextValue {
   user: SessionUser | null;
   permissions: string[];
   realtimeUrl: string | null;
+  enabledModules: Record<string, boolean>;
   error: string | null;
   can: (permission: string) => boolean;
+  moduleEnabled: (key: string) => boolean;
   reload: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -32,19 +34,28 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     user: SessionUser | null;
     permissions: string[];
     realtimeUrl: string | null;
+    enabledModules: Record<string, boolean>;
     error: string | null;
-  }>({ loading: true, user: null, permissions: [], realtimeUrl: null, error: null });
+  }>({ loading: true, user: null, permissions: [], realtimeUrl: null, enabledModules: {}, error: null });
 
   const router = useRouter();
 
   const reload = React.useCallback(async () => {
     try {
       const response = await api<AuthResponse>('/auth/me');
+      let enabledModules: Record<string, boolean> = {};
+      try {
+        const catalogue = await api<{ modules: { key: string; enabled: boolean }[] }>('/settings/modules');
+        enabledModules = Object.fromEntries(catalogue.modules.map((module) => [module.key, module.enabled]));
+      } catch {
+        // Catalogue illisible (permission absente) : tous les modules restent visibles.
+      }
       setState({
         loading: false,
         user: response.user,
         permissions: response.permissions,
         realtimeUrl: response.realtimeUrl,
+        enabledModules,
         error: null,
       });
     } catch (error) {
@@ -54,6 +65,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
         user: null,
         permissions: [],
         realtimeUrl: null,
+        enabledModules: {},
         error: status === 401 ? null : errorMessage(error),
       });
     }
@@ -69,7 +81,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     } catch {
       // La deconnexion locale reste valable meme si l'appel echoue.
     }
-    setState({ loading: false, user: null, permissions: [], realtimeUrl: null, error: null });
+    setState({ loading: false, user: null, permissions: [], realtimeUrl: null, enabledModules: {}, error: null });
     router.replace('/login');
     router.refresh();
   }, [router]);
@@ -79,9 +91,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     [state.permissions],
   );
 
+  const moduleEnabled = React.useCallback(
+    (key: string) => state.enabledModules[key] !== false,
+    [state.enabledModules],
+  );
+
   const value = React.useMemo<SessionContextValue>(
-    () => ({ ...state, can, reload, logout }),
-    [state, can, reload, logout],
+    () => ({ ...state, can, moduleEnabled, reload, logout }),
+    [state, can, moduleEnabled, reload, logout],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

@@ -26,6 +26,20 @@ const DEDICATED_ROUTES = new Set([
   'automations',
   'backups',
   'discord',
+  'portal',
+  'appeals',
+  'rewards',
+  'reports',
+  'themes',
+  'widgets',
+  'marketplace',
+  'handover',
+  'polls',
+  'events',
+  'knowledge',
+  'recruitment',
+  'planning',
+  'goals',
 ]);
 
 export function generateStaticParams(): Array<{ key: string }> {

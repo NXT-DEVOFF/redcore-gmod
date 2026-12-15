@@ -16,7 +16,7 @@ type ButtonSize = 'sm' | 'md' | 'icon';
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'bg-accent text-white shadow-[0_8px_24px_-12px_rgba(225,29,46,0.9)] hover:bg-accent-bright active:bg-accent',
+    'bg-accent text-white shadow-[0_8px_24px_-12px_var(--color-accent)] hover:bg-accent-bright active:bg-accent',
   secondary: 'bg-raised text-ink border border-line hover:bg-elevated hover:border-line-strong',
   ghost: 'text-muted hover:text-ink hover:bg-raised',
   danger: 'bg-danger/15 text-danger border border-danger/40 hover:bg-danger/25',
@@ -218,12 +218,14 @@ export function Switch({
   label,
   description,
   disabled,
+  ariaLabel,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   label: string;
   description?: string;
   disabled?: boolean;
+  ariaLabel?: string;
 }): React.ReactElement {
   return (
     <div className="flex items-start justify-between gap-4">
@@ -235,7 +237,7 @@ export function Switch({
         type="button"
         role="switch"
         aria-checked={checked}
-        aria-label={label}
+        aria-label={ariaLabel ?? label}
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cn(

@@ -141,12 +141,12 @@ export class ServersController {
   @ApiOperation({ summary: "File une action administrative vers l'agent (kick, jail, message...)" })
   async command(
     @Param('id') id: string,
-    @Body() body: { type: AgentCommandType; payload: Record<string, unknown> },
+    @Body() body: { type?: AgentCommandType; payload?: Record<string, unknown> },
     @CurrentUser() user: AuthUser,
   ) {
     return this.servers.dispatchPlayerCommand(
       id,
-      { type: body.type, payload: body.payload ?? {} },
+      { type: body?.type as AgentCommandType, payload: body?.payload ?? {} },
       user,
     );
   }

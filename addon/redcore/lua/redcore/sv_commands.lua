@@ -105,6 +105,26 @@ function RC.ExecuteCommand(command)
         return false, "Joueur introuvable ou deconnecte."
     end
 
+    if kind == "give_money" then
+        local amount = tonumber(payload.amount)
+        if not (isnumber(amount) and amount >= 1 and amount <= 10000000 and amount == math.floor(amount)) then
+            return false, "Montant de recompense invalide."
+        end
+        if not (DarkRP and target.addMoney) then
+            return false, "DarkRP n'est pas charge : attribution d'argent indisponible."
+        end
+        local ok, addError = pcall(function()
+            target:addMoney(amount)
+        end)
+        if not ok then
+            return false, "Attribution refusee par DarkRP : " .. tostring(addError)
+        end
+        local label = text(payload.reason, 200) or "Recompense"
+        target:ChatPrint(string.format("[REDCORE] Recompense recue : %s (+%d$)", label, amount))
+        RC.QueueConsole(string.format("Recompense de %d$ a %s (%s).", amount, target:Nick(), label), "AGENT")
+        return true, string.format("Recompense de %d$ appliquee a %s.", amount, target:Nick())
+    end
+
     if kind == "kick" then
         local reason = text(payload.reason, 200) or "Decision administrative"
         target:Kick("REDCORE — " .. reason)

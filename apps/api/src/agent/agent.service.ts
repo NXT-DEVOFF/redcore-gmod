@@ -397,6 +397,25 @@ export class AgentService {
       dto.error ?? null,
     );
 
+    if (command.type === 'GIVE_MONEY') {
+      const payload = command.payload;
+      const grantId =
+        payload && typeof payload === 'object' && !Array.isArray(payload) && typeof payload.grantId === 'string'
+          ? payload.grantId
+          : null;
+      if (grantId) {
+        const done = dto.status === 'DONE';
+        await this.prisma.rewardGrant.updateMany({
+          where: { id: grantId, commandId: command.id, serverId: agent.id, status: 'PENDING' },
+          data: {
+            status: done ? 'COMPLETED' : 'FAILED',
+            completedAt: new Date(),
+            error: done ? null : (dto.error ?? dto.output ?? 'Echec sans detail.').slice(0, 2000),
+          },
+        });
+      }
+    }
+
     if (dto.status === 'FAILED' && command.requestedById) {
       await this.notifications.notify({
         userIds: [command.requestedById],

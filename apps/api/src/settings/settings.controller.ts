@@ -3,11 +3,11 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   BRANDING_LOGO_MAX_BYTES,
   DEFAULT_BRANDING,
-  MODULE_BY_KEY,
   REDCORE_MODULES,
   type SiteBranding,
 } from '@redcore/shared';
 import { AuditService } from '../common/audit.service';
+import { ModuleStateService } from '../common/module-state.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { Public } from '../common/decorators/public.decorator';
@@ -23,6 +23,7 @@ export class SettingsController {
     private readonly prisma: PrismaService,
     private readonly pterodactyl: PterodactylService,
     private readonly audit: AuditService,
+    private readonly moduleStates: ModuleStateService,
   ) {}
 
   @Public()
@@ -61,6 +62,8 @@ export class SettingsController {
         tagline: dto.tagline?.trim() || DEFAULT_BRANDING.tagline,
         description: dto.description?.trim() || DEFAULT_BRANDING.description,
         logoDataUrl,
+        themePreset: DEFAULT_BRANDING.themePreset,
+        accentColor: DEFAULT_BRANDING.accentColor,
         updatedById: actor.id,
       },
       update: {
@@ -163,6 +166,8 @@ export class SettingsController {
     tagline: string;
     description: string;
     logoDataUrl: string | null;
+    themePreset: string;
+    accentColor: string;
     updatedAt: Date;
   }): SiteBranding {
     return {
@@ -171,6 +176,8 @@ export class SettingsController {
       tagline: row.tagline,
       description: row.description,
       logoDataUrl: row.logoDataUrl,
+      themePreset: row.themePreset,
+      accentColor: row.accentColor,
       updatedAt: row.updatedAt.toISOString(),
     };
   }
@@ -225,23 +232,7 @@ export class SettingsController {
     @Body() dto: UpdateModuleDto,
     @CurrentUser() actor: AuthUser,
   ) {
-    const module = MODULE_BY_KEY[key];
-    if (!module) {
-      return { error: 'MODULE_NOT_FOUND' };
-    }
-    await this.prisma.moduleState.upsert({
-      where: { moduleKey: key },
-      create: { moduleKey: key, enabled: dto.enabled, updatedById: actor.id },
-      update: { enabled: dto.enabled, updatedById: actor.id },
-    });
-    await this.audit.log({
-      actorId: actor.id,
-      actorLabel: actor.email,
-      action: 'module.toggled',
-      targetType: 'module',
-      targetId: key,
-      metadata: { enabled: dto.enabled, status: module.status, phase: module.phase },
-    });
-    return { success: true, key, enabled: dto.enabled };
+    const result = await this.moduleStates.setEnabled(key, dto.enabled, actor, 'settings');
+    return { success: true, key, enabled: result.enabled };
   }
 }

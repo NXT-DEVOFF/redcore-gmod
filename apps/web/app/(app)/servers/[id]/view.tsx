@@ -1058,8 +1058,8 @@ function PerformanceChart({ points }: { points: MetricPoint[] }): React.ReactEle
       <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-label="CPU du serveur sur 6 heures">
         <defs>
           <linearGradient id="server-cpu" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#e11d2e" stopOpacity="0.3" />
-            <stop offset="100%" stopColor="#e11d2e" stopOpacity="0.02" />
+            <stop offset="0%" stopColor="var(--color-accent)" stopOpacity="0.3" />
+            <stop offset="100%" stopColor="var(--color-accent)" stopOpacity="0.02" />
           </linearGradient>
         </defs>
         {[0, 0.25, 0.5, 0.75, 1].map((ratio) => (
@@ -1074,7 +1074,7 @@ function PerformanceChart({ points }: { points: MetricPoint[] }): React.ReactEle
           />
         ))}
         {area ? <path d={area} fill="url(#server-cpu)" /> : null}
-        {path ? <path d={path} fill="none" stroke="#e11d2e" strokeWidth="1.8" /> : null}
+        {path ? <path d={path} fill="none" stroke="var(--color-accent)" strokeWidth="1.8" /> : null}
         <text x={padding.left - 8} y={padding.top + 4} textAnchor="end" fontSize="9" fill="#6d7789">
           100
         </text>

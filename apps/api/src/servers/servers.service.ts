@@ -18,6 +18,20 @@ import type { ConsoleCommandDto, CreateServerDto, PowerDto, UpdateServerDto } fr
 
 const STEAM_ID_64 = /^\d{17}$/;
 
+// Seules ces actions joueur passent par /servers/:id/commands. Les commandes
+// internes (GIVE_MONEY, LUA, SYNC_SANCTIONS, CONSOLE) ont leurs propres
+// endpoints et permissions.
+const PLAYER_COMMAND_TYPES: readonly AgentCommandType[] = [
+  'KICK',
+  'MESSAGE',
+  'ANNOUNCE',
+  'TELEPORT',
+  'SLAY',
+  'FREEZE',
+  'UNFREEZE',
+  'SET_JOB',
+];
+
 const STATUS_FOR_POWER: Record<PowerDto['action'], 'STARTING' | 'STOPPING' | 'OFFLINE'> = {
   start: 'STARTING',
   restart: 'STARTING',
@@ -412,6 +426,18 @@ export class ServersService {
     actor: AuthUser,
   ): Promise<{ commandId: string; status: string }> {
     const server = await this.requireServer(id);
+    if (!PLAYER_COMMAND_TYPES.includes(input.type)) {
+      throw new BadRequestException({
+        code: 'COMMAND_NOT_ALLOWED',
+        message: "Cette commande n'est pas autorisee par cet endpoint.",
+      });
+    }
+    if (!input.payload || typeof input.payload !== 'object' || Array.isArray(input.payload)) {
+      throw new BadRequestException({
+        code: 'INVALID_PAYLOAD',
+        message: 'payload doit etre un objet JSON.',
+      });
+    }
     this.assertCommandPayload(input.type, input.payload);
 
     if (!this.agentConnected(server)) {

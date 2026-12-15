@@ -50,6 +50,7 @@ model User {
   createdServers    GameServer[]   @relation("ServerCreator")
   requestedCommands AgentCommand[] @relation("CommandRequester")
   discordAccount    DiscordAccount?
+  dashboardLayout   DashboardLayout?
 
   @@index([roleId])
   @@index([status])
@@ -241,6 +242,8 @@ model GameServer {
   commands    AgentCommand[]
   addons      ServerAddon[]
   sessions    PlayerSession[]
+  handoverNotes HandoverNote[]
+  rpEvents      RpEvent[]
 
   @@index([status])
   @@index([environment])
@@ -327,6 +330,7 @@ enum AgentCommandType {
   UNFREEZE
   SET_JOB
   SYNC_SANCTIONS
+  GIVE_MONEY
 }
 
 enum AgentCommandStatus {
@@ -489,9 +493,39 @@ model Sanction {
   revokedReason String?       @db.Text
   createdAt     DateTime      @default(now())
 
+  appeals SanctionAppeal[]
+
   @@index([steamId, createdAt])
   @@index([expiresAt])
   @@index([type])
+  @@index([createdAt])
+}
+
+enum SanctionAppealStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+/// Appel public d'une sanction. Le lien vers la sanction est choisi a la
+/// creation (derniere sanction active du meme SteamID) et peut devenir nul.
+model SanctionAppeal {
+  id              String                @id @default(cuid())
+  steamId         String                @db.VarChar(20)
+  message         String                @db.Text
+  status          SanctionAppealStatus  @default(PENDING)
+  sanctionId      String?
+  reviewedById    String?               @db.VarChar(32)
+  reviewedByLabel String?               @db.VarChar(190)
+  reviewNote      String?               @db.Text
+  createdAt       DateTime              @default(now())
+  reviewedAt      DateTime?
+
+  sanction Sanction? @relation(fields: [sanctionId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([steamId, createdAt])
+  @@index([sanctionId])
   @@index([createdAt])
 }
 
@@ -813,15 +847,19 @@ model Backup {
 // ============================================================
 
 model SiteBranding {
-  id          String   @id @db.VarChar(32)
-  name        String   @db.VarChar(80)
-  shortName   String   @db.VarChar(8)
-  tagline     String   @db.VarChar(190)
-  description String   @db.Text
-  logoDataUrl String?  @db.LongText
-  updatedById String?  @db.VarChar(32)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String   @id @db.VarChar(32)
+  name         String   @db.VarChar(80)
+  shortName    String   @db.VarChar(8)
+  tagline      String   @db.VarChar(190)
+  description  String   @db.Text
+  logoDataUrl  String?  @db.LongText
+  /// Identifiant de palette : preset du catalogue partage ou `custom`.
+  themePreset  String   @default("redcore") @db.VarChar(32)
+  /// Couleur d'accent effective (#rrggbb), validee par l'API.
+  accentColor  String   @default("#e11d2e") @db.VarChar(7)
+  updatedById  String?  @db.VarChar(32)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
 enum PatchNoteStatus {
@@ -920,6 +958,390 @@ model ModuleState {
   settings       Json?
   updatedById    String?  @db.VarChar(32)
   updatedAt      DateTime @updatedAt
+}
+
+// ============================================================
+// PORTAIL JOUEUR (Phase 8)
+// ============================================================
+
+enum PortalPostStatus {
+  DRAFT
+  PUBLISHED
+}
+
+/// Actualite du portail joueur : brouillon ou publiee.
+model PortalPost {
+  id          String           @id @default(cuid())
+  title       String           @db.VarChar(160)
+  excerpt     String?          @db.VarChar(400)
+  content     String           @db.Text
+  status      PortalPostStatus @default(DRAFT)
+  pinned      Boolean          @default(false)
+  authorId    String?          @db.VarChar(32)
+  authorLabel String           @db.VarChar(190)
+  publishedAt DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([status, pinned, publishedAt])
+  @@index([createdAt])
+}
+
+// ============================================================
+// RECOMPENSES (Phase 8)
+// ============================================================
+
+enum RewardGrantStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+/// Catalogue de primes reutilisables (montant en monnaie en jeu).
+model Reward {
+  id          String   @id @default(cuid())
+  name        String   @db.VarChar(80)
+  description String?  @db.VarChar(400)
+  amount      Int
+  enabled     Boolean  @default(true)
+  createdById String?  @db.VarChar(32)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  grants RewardGrant[]
+
+  @@index([enabled])
+  @@index([createdAt])
+}
+
+/// Attribution d'une recompense a un joueur. Le statut reflete l'accuse de
+/// l'agent (commande GIVE_MONEY) et conserve un instantane du catalogue.
+model RewardGrant {
+  id             String            @id @default(cuid())
+  rewardId       String?
+  rewardName     String            @db.VarChar(80)
+  amount         Int
+  steamId        String            @db.VarChar(20)
+  playerName     String            @db.VarChar(120)
+  serverId       String?           @db.VarChar(32)
+  serverName     String?           @db.VarChar(120)
+  reason         String            @db.VarChar(240)
+  status         RewardGrantStatus @default(PENDING)
+  error          String?           @db.Text
+  commandId      String?           @db.VarChar(32)
+  grantedById    String?           @db.VarChar(32)
+  grantedByLabel String            @db.VarChar(190)
+  createdAt      DateTime          @default(now())
+  completedAt    DateTime?
+
+  reward Reward? @relation(fields: [rewardId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([steamId, createdAt])
+  @@index([rewardId])
+  @@index([createdAt])
+}
+
+// ============================================================
+// RAPPORTS PERSONNALISES (Phase 8)
+// ============================================================
+
+enum ReportKind {
+  SANCTIONS
+  TICKETS
+  ANTICHEAT
+  STAFF_ACTIVITY
+  SESSIONS
+}
+
+/// Rapport enregistre : configuration reutilisable, executee a la demande sur
+/// les donnees reelles (aucune copie de donnees). `groupBy` est valide par
+/// l'API selon le type de rapport.
+model SavedReport {
+  id             String     @id @default(cuid())
+  name           String     @db.VarChar(80)
+  kind           ReportKind
+  groupBy        String     @db.VarChar(32)
+  periodDays     Int        @default(30)
+  rowLimit       Int        @default(25)
+  createdById    String?    @db.VarChar(32)
+  createdByLabel String     @db.VarChar(190)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@index([createdAt])
+  @@index([createdById])
+}
+
+// ============================================================
+// WIDGETS DE TABLEAU DE BORD (Phase 8)
+// ============================================================
+
+/// Composition personnelle du tableau de bord : liste ordonnee des cles de
+/// widgets actifs. Une absence de ligne signifie « tous les widgets par defaut ».
+model DashboardLayout {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  widgets   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ============================================================
+// JOURNAL DE BORD (Phase 8)
+// ============================================================
+
+enum HandoverCategory {
+  HANDOVER
+  INCIDENT
+  INFO
+  DECISION
+}
+
+/// Note du journal de bord staff : passation, incident, information ou
+/// decision. `serverName` conserve un instantane du serveur lie.
+model HandoverNote {
+  id          String           @id @default(cuid())
+  title       String           @db.VarChar(120)
+  content     String           @db.Text
+  category    HandoverCategory @default(HANDOVER)
+  pinned      Boolean          @default(false)
+  serverId    String?
+  serverName  String?          @db.VarChar(120)
+  authorId    String?          @db.VarChar(32)
+  authorLabel String           @db.VarChar(190)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  editedAt    DateTime?
+
+  server GameServer? @relation(fields: [serverId], references: [id], onDelete: SetNull)
+
+  @@index([pinned, updatedAt])
+  @@index([category, createdAt])
+  @@index([serverId, createdAt])
+  @@index([createdAt])
+}
+
+// ============================================================
+// SONDAGES (Phase 8)
+// ============================================================
+
+enum PollStatus {
+  OPEN
+  CLOSED
+}
+
+/// Sondage interne du staff : question a choix unique et cloture optionnelle.
+model Poll {
+  id             String     @id @default(cuid())
+  question       String     @db.VarChar(200)
+  description    String?    @db.Text
+  status         PollStatus @default(OPEN)
+  closesAt       DateTime?
+  createdById    String?    @db.VarChar(32)
+  createdByLabel String     @db.VarChar(190)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  options PollOption[]
+  votes   PollVote[]
+
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
+/// Option d'un sondage, dans l'ordre d'affichage.
+model PollOption {
+  id        String   @id @default(cuid())
+  pollId    String
+  label     String   @db.VarChar(120)
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  poll  Poll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  votes PollVote[]
+
+  @@index([pollId, position])
+}
+
+/// Vote d'un compte a un sondage : un seul vote par compte et par sondage.
+model PollVote {
+  id        String   @id @default(cuid())
+  pollId    String
+  optionId  String
+  userId    String   @db.VarChar(32)
+  createdAt DateTime @default(now())
+
+  poll   Poll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  option PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, userId])
+  @@index([pollId, optionId])
+  @@index([optionId])
+}
+
+// ============================================================
+// EVENEMENTS RP (Phase 8)
+// ============================================================
+
+enum RpEventStatus {
+  PLANNED
+  ONGOING
+  COMPLETED
+  CANCELLED
+}
+
+enum RpEventCategory {
+  ANIMATION
+  COMPETITION
+  HISTORY
+  TRAINING
+  OTHER
+}
+
+/// Evenement RP de l'agenda staff : periode, lieu, capacite et serveur
+/// facultatif (instantane du nom conserve).
+model RpEvent {
+  id             String          @id @default(cuid())
+  title          String          @db.VarChar(120)
+  description    String          @db.Text
+  category       RpEventCategory @default(ANIMATION)
+  status         RpEventStatus   @default(PLANNED)
+  startsAt       DateTime
+  endsAt         DateTime
+  location       String?         @db.VarChar(160)
+  capacity       Int?
+  serverId       String?
+  serverName     String?         @db.VarChar(120)
+  createdById    String?         @db.VarChar(32)
+  createdByLabel String          @db.VarChar(190)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  server GameServer? @relation(fields: [serverId], references: [id], onDelete: SetNull)
+
+  @@index([status, startsAt])
+  @@index([startsAt])
+  @@index([serverId, startsAt])
+  @@index([createdAt])
+}
+
+// ============================================================
+// BASE DE CONNAISSANCES (Phase 8)
+// ============================================================
+
+enum KnowledgeCategory {
+  PROCEDURE
+  RULE
+  TUTORIAL
+  FAQ
+  OTHER
+}
+
+enum KnowledgeStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+/// Article interne de la base de connaissances : procedure, reglement,
+/// tutoriel ou FAQ, avec statut de publication et epinglage.
+model KnowledgeArticle {
+  id          String            @id @default(cuid())
+  title       String            @db.VarChar(140)
+  content     String            @db.Text
+  category    KnowledgeCategory @default(PROCEDURE)
+  status      KnowledgeStatus   @default(DRAFT)
+  pinned      Boolean           @default(false)
+  authorId    String?           @db.VarChar(32)
+  authorLabel String            @db.VarChar(190)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@index([status, updatedAt])
+  @@index([category, updatedAt])
+  @@index([pinned, updatedAt])
+}
+
+// ============================================================
+// RECRUTEMENTS (Phase 8)
+// ============================================================
+
+enum RecruitmentStatus {
+  NEW
+  REVIEW
+  INTERVIEW
+  ACCEPTED
+  REJECTED
+}
+
+/// Candidature staff : poste vise, contact, motivation, note interne et statut.
+model RecruitmentCandidate {
+  id             String            @id @default(cuid())
+  candidateName  String            @db.VarChar(80)
+  position       String            @db.VarChar(100)
+  contact        String            @db.VarChar(160)
+  motivation     String            @db.Text
+  internalNote   String?           @db.Text
+  status         RecruitmentStatus @default(NEW)
+  createdById    String?           @db.VarChar(32)
+  createdByLabel String            @db.VarChar(190)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([status, updatedAt])
+  @@index([updatedAt])
+}
+
+// ============================================================
+// PLANNING STAFF (Phase 8)
+// ============================================================
+
+/// Créneau de garde du staff : statut (À venir, En cours, Passé) dérivé des horaires.
+model StaffShift {
+  id             String   @id @default(cuid())
+  title          String   @db.VarChar(100)
+  assignee       String   @db.VarChar(80)
+  startsAt       DateTime
+  endsAt         DateTime
+  notes          String?  @db.Text
+  createdById    String?  @db.VarChar(32)
+  createdByLabel String   @db.VarChar(190)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([startsAt, endsAt])
+  @@index([assignee])
+}
+
+// ============================================================
+// OBJECTIFS D'EQUIPE (Phase 8)
+// ============================================================
+
+enum GoalStatus {
+  ACTIVE
+  DONE
+  CANCELLED
+}
+
+/// Objectif interne du staff : responsable, echeance calendaire facultative et progression.
+model TeamGoal {
+  id             String     @id @default(cuid())
+  title          String     @db.VarChar(120)
+  description    String?    @db.Text
+  owner          String     @db.VarChar(80)
+  dueDate        String?    @db.VarChar(10)
+  status         GoalStatus @default(ACTIVE)
+  progress       Int        @default(0)
+  createdById    String?    @db.VarChar(32)
+  createdByLabel String     @db.VarChar(190)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@index([status, dueDate])
+  @@index([updatedAt])
 }
 
 // ============================================================

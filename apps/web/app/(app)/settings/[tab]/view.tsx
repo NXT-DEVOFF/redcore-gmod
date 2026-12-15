@@ -160,7 +160,7 @@ interface ModuleRow {
 
 function IntegrationsPanel(): React.ReactElement {
   const toast = useToast();
-  const { can } = useSession();
+  const { can, reload: reloadSession } = useSession();
   const config = useAsync<PterodactylConfig>(() => api<PterodactylConfig>('/settings/pterodactyl'));
   const modules = useAsync<{ modules: ModuleRow[] }>(() => api<{ modules: ModuleRow[] }>('/settings/modules'));
 
@@ -248,6 +248,7 @@ function IntegrationsPanel(): React.ReactElement {
     modules.setData({ modules: next });
     try {
       await api(`/settings/modules/${key}`, { method: 'PATCH', body: JSON.stringify({ enabled }) });
+      await reloadSession();
     } catch (caught) {
       toast.error('Module non modifie', errorMessage(caught));
       await modules.reload(true);
@@ -1064,7 +1065,7 @@ function StaffPanel(): React.ReactElement {
                           type="checkbox"
                           checked={checked}
                           onChange={() => togglePermission(permission.key)}
-                          className="mt-0.5 h-3.5 w-3.5 accent-[#e11d2e]"
+                          className="mt-0.5 h-3.5 w-3.5 accent-[var(--color-accent)]"
                         />
                         <span>
                           <span className="block text-[11.5px] text-muted">{permission.label}</span>
@@ -1752,7 +1753,7 @@ function ApiKeysPanel(): React.ReactElement {
                               : [...current, permission.key],
                           )
                         }
-                        className="h-3.5 w-3.5 accent-[#e11d2e]"
+                        className="h-3.5 w-3.5 accent-[var(--color-accent)]"
                       />
                       <span className="text-[11.5px] text-muted">{permission.key}</span>
                     </label>

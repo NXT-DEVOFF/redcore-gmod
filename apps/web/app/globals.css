@@ -40,6 +40,11 @@
   --radius-2xl: 18px;
 }
 
+:root {
+  /* Canaux RGB de l'accent, surcharges a l'execution par le theme personnalise. */
+  --color-accent-rgb: 225 29 46;
+}
+
 @layer base {
   * {
     border-color: var(--color-line);
@@ -59,7 +64,7 @@
   }
 
   ::selection {
-    background: rgb(225 29 46 / 0.32);
+    background: rgb(var(--color-accent-rgb) / 0.32);
     color: #fff;
   }
 
@@ -135,8 +140,8 @@
 
 .rc-radial-accent {
   background:
-    radial-gradient(60% 60% at 15% 0%, rgb(225 29 46 / 0.16) 0%, transparent 60%),
-    radial-gradient(50% 50% at 100% 100%, rgb(225 29 46 / 0.07) 0%, transparent 60%);
+    radial-gradient(60% 60% at 15% 0%, rgb(var(--color-accent-rgb) / 0.16) 0%, transparent 60%),
+    radial-gradient(50% 50% at 100% 100%, rgb(var(--color-accent-rgb) / 0.07) 0%, transparent 60%);
 }
 
 .rc-card-sheen {
@@ -149,8 +154,8 @@
 
 .rc-glow-accent {
   box-shadow:
-    0 0 0 1px rgb(225 29 46 / 0.35),
-    0 12px 40px -12px rgb(225 29 46 / 0.45);
+    0 0 0 1px rgb(var(--color-accent-rgb) / 0.35),
+    0 12px 40px -12px rgb(var(--color-accent-rgb) / 0.45);
 }
 
 .rc-scroll-thin {

@@ -20,6 +20,7 @@ export type AgentCommandType =
   | 'freeze'
   | 'unfreeze'
   | 'set_job'
+  | 'give_money'
   | 'sync_sanctions';
 
 export type AgentCommandStatus = 'PENDING' | 'DELIVERED' | 'DONE' | 'FAILED' | 'EXPIRED';

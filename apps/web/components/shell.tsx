@@ -42,7 +42,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
 }
 
 function Shell({ children }: { children: React.ReactNode }): React.ReactElement {
-  const { user, permissions, logout } = useSession();
+  const { user, permissions, logout, moduleEnabled } = useSession();
   const { branding } = useBranding();
   const pathname = usePathname();
   const toast = useToast();
@@ -109,7 +109,11 @@ function Shell({ children }: { children: React.ReactNode }): React.ReactElement 
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const modules = React.useMemo(() => visibleModules(permissions), [permissions]);
+  const catalogModules = React.useMemo(() => visibleModules(permissions), [permissions]);
+  const modules = React.useMemo(
+    () => catalogModules.filter((module) => moduleEnabled(module.key)),
+    [catalogModules, moduleEnabled],
+  );
   const activeKey = React.useMemo(() => {
     if (pathname === '/') return 'dashboard';
     const match = modules

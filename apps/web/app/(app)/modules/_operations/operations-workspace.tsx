@@ -456,7 +456,7 @@ function MapView(): React.ReactElement {
                           .map((point) => `${x(point.x).toFixed(1)},${y(point.y).toFixed(1)}`)
                           .join(' ')}
                         fill="none"
-                        stroke={player.isStaff ? '#f59e0b' : '#e11d2e'}
+                        stroke={player.isStaff ? '#f59e0b' : 'var(--color-accent)'}
                         strokeWidth="1"
                         opacity="0.28"
                       />
@@ -465,7 +465,7 @@ function MapView(): React.ReactElement {
                   {points.map((player) =>
                     player.position ? (
                       <g key={player.steamId}>
-                        <circle cx={x(player.position.x)} cy={y(player.position.y)} r={player.isStaff ? 5 : 4} fill={player.isStaff ? '#f59e0b' : '#e11d2e'} opacity="0.9" />
+                        <circle cx={x(player.position.x)} cy={y(player.position.y)} r={player.isStaff ? 5 : 4} fill={player.isStaff ? '#f59e0b' : 'var(--color-accent)'} opacity="0.9" />
                         <text x={x(player.position.x) + 7} y={y(player.position.y) + 3} fill="#94a3b8" fontSize="9">
                           {player.name.slice(0, 18)}
                         </text>
@@ -584,7 +584,7 @@ function HeatmapView(): React.ReactElement {
                           key={index}
                           title={`${count} passage(s)`}
                           className="aspect-square rounded-[1px]"
-                          style={{ backgroundColor: count ? `rgba(225, 29, 46, ${0.12 + (count / max) * 0.88})` : 'rgba(148,163,184,0.08)' }}
+                          style={{ backgroundColor: count ? `rgb(var(--color-accent-rgb) / ${0.12 + (count / max) * 0.88})` : 'rgba(148,163,184,0.08)' }}
                         />
                       ))}
                     </div>

@@ -26,7 +26,10 @@ export function PublicHeader(): React.ReactElement {
           </span>
         </Link>
 
-        <nav aria-label="Navigation commerciale" className="ml-auto hidden items-center gap-1 sm:flex">
+        <nav aria-label="Navigation publique" className="ml-auto hidden items-center gap-1 sm:flex">
+          <Link href="/portal" className="rounded-lg px-3 py-2 text-[12px] text-muted hover:bg-raised hover:text-ink">
+            Portail
+          </Link>
           <Link href="/pricing" className="rounded-lg px-3 py-2 text-[12px] text-muted hover:bg-raised hover:text-ink">
             Tarifs
           </Link>
@@ -72,6 +75,7 @@ export function PublicFooter(): React.ReactElement {
           <LockKeyhole className="h-3.5 w-3.5" /> Paiement traité par Stripe. Aucune donnée de carte stockée par REDCORE.
         </p>
         <nav aria-label="Liens légaux" className="flex flex-wrap gap-x-4 gap-y-2">
+          <Link href="/portal" className="hover:text-muted">Portail joueur</Link>
           <Link href="/legal/mentions-legales" className="hover:text-muted">Mentions légales</Link>
           <Link href="/legal/cgu" className="hover:text-muted">CGU / CGV</Link>
           <Link href="/legal/confidentialite" className="hover:text-muted">Confidentialité</Link>

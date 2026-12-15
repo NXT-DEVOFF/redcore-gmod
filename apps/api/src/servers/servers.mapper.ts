@@ -30,6 +30,10 @@ export type ServerViewSource = Pick<
   | 'createdAt'
 >;
 
+export function livePlayerCount(live: AgentSnapshot): number {
+  return live.metrics?.players ?? live.players.length;
+}
+
 export function toServerView(
   server: ServerViewSource,
   live: AgentSnapshot,
@@ -63,7 +67,7 @@ export function toServerView(
       identifier: server.pterodactylIdentifier,
     },
     live: {
-      players: metrics?.players ?? live.players.length,
+      players: livePlayerCount(live),
       maxPlayers: metrics?.maxPlayers ?? server.maxPlayers,
       cpuPercent: metrics?.cpuPercent ?? null,
       ramMb: metrics?.ramMb ?? null,

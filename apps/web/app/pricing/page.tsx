@@ -99,7 +99,7 @@ function PlanCard({ plan }: { plan: CommercialPlan }): React.ReactElement {
     <article
       className={`relative flex h-full flex-col rounded-2xl border p-5 ${
         plan.recommended
-          ? 'border-accent/45 bg-accent-soft/25 shadow-[0_0_40px_-24px_rgba(225,29,46,0.8)]'
+          ? 'border-accent/45 bg-accent-soft/25 shadow-[0_0_40px_-24px_var(--color-accent)]'
           : 'border-line bg-surface/60'
       }`}
     >

@@ -27,6 +27,20 @@ import { MaintenanceModule } from './maintenance/maintenance.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OperationsModule } from './operations/operations.module';
 import { PlayersModule } from './players/players.module';
+import { PortalModule } from './portal/portal.module';
+import { AppealsModule } from './appeals/appeals.module';
+import { RewardsModule } from './rewards/rewards.module';
+import { ReportsModule } from './reports/reports.module';
+import { ThemesModule } from './themes/themes.module';
+import { WidgetsModule } from './widgets/widgets.module';
+import { MarketplaceModule } from './marketplace/marketplace.module';
+import { HandoverModule } from './handover/handover.module';
+import { PollsModule } from './polls/polls.module';
+import { EventsModule } from './events/events.module';
+import { KnowledgeModule } from './knowledge/knowledge.module';
+import { RecruitmentModule } from './recruitment/recruitment.module';
+import { PlanningModule } from './planning/planning.module';
+import { GoalsModule } from './goals/goals.module';
 import { PterodactylModule } from './pterodactyl/pterodactyl.module';
 import { PatchNotesModule } from './patch-notes/patch-notes.module';
 import { RealtimeModule } from './realtime/realtime.module';
@@ -63,6 +77,20 @@ import { UsersModule } from './users/users.module';
     PatchNotesModule,
     OperationsModule,
     PlayersModule,
+    PortalModule,
+    AppealsModule,
+    RewardsModule,
+    ReportsModule,
+    ThemesModule,
+    WidgetsModule,
+    MarketplaceModule,
+    HandoverModule,
+    PollsModule,
+    EventsModule,
+    KnowledgeModule,
+    RecruitmentModule,
+    PlanningModule,
+    GoalsModule,
     AgentModule,
     AnalyticsModule,
     AutomationsModule,

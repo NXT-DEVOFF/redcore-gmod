@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { DEFAULT_BRANDING, type SiteBranding } from '@redcore/shared';
+import { DEFAULT_BRANDING, resolveTheme, type SiteBranding, type ThemePalette } from '@redcore/shared';
 import { api } from './api';
 
 interface BrandingContextValue {
@@ -11,8 +11,29 @@ interface BrandingContextValue {
 
 const BrandingContext = React.createContext<BrandingContextValue | null>(null);
 
+export function themeCssVariables(palette: ThemePalette): Record<string, string> {
+  return {
+    '--color-accent': palette.accent,
+    '--color-accent-bright': palette.accentBright,
+    '--color-accent-deep': palette.accentDeep,
+    '--color-accent-soft': palette.accentSoft,
+    '--color-accent-rgb': palette.accentRgb,
+  };
+}
+
+function applyDocumentTheme(branding: SiteBranding): void {
+  if (typeof document === 'undefined') return;
+  const palette = resolveTheme(branding.themePreset, branding.accentColor);
+  const style = document.documentElement.style;
+  for (const [name, value] of Object.entries(themeCssVariables(palette))) {
+    style.setProperty(name, value);
+  }
+}
+
 function applyDocumentBranding(branding: SiteBranding): void {
   if (typeof document === 'undefined') return;
+
+  applyDocumentTheme(branding);
 
   if (window.location.pathname === '/login') {
     document.title = `${branding.name} — ${branding.tagline || 'Centre de commandement'}`;
