@@ -138,6 +138,7 @@ export const env = Object.freeze({
   isProd,
   isDev: !isProd,
   port: readInt('API_PORT', 4000),
+  host: readString('API_HOST', '127.0.0.1'),
   appOrigin,
   databaseUrl,
   redisUrl: readOptional('REDIS_URL'),

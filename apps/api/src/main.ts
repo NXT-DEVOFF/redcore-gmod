@@ -174,8 +174,8 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  await app.listen(env.port, '0.0.0.0');
-  logger.log(`API REDCORE disponible sur http://localhost:${env.port}/api`);
+  await app.listen(env.port, env.host);
+  logger.log(`API REDCORE disponible sur http://${env.host}:${env.port}/api`);
   if (!env.isProd) logger.log(`Documentation OpenAPI : http://localhost:${env.port}/api/docs`);
 }
 
