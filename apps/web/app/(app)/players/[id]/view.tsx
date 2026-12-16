@@ -199,6 +199,11 @@ export default function PlayerDetailPage(): React.ReactElement {
                   >
                     Ouvrir dans le registre Steam <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
+                  {steamAccount.status !== 'ACTIVE' ? (
+                    <p className="text-[11px] leading-relaxed text-faint">
+                      Espace joueur et envoi de récompense bloqués ; connexion au serveur de jeu non bloquée. Ce blocage de l’espace joueur concerne les joueurs qui l’ont déjà ouvert ou qui tentent de s’y connecter.
+                    </p>
+                  ) : null}
                 </>
               ) : (
                 <p className="text-[11.5px] leading-relaxed text-faint">Aucun compte Steam lié à ce dossier.</p>

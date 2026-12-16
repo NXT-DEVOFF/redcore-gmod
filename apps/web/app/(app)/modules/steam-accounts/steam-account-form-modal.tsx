@@ -86,7 +86,7 @@ export function SteamAccountFormModal({
           <Field
             label="Statut"
             required
-            hint="Actif autorise la connexion à l’espace joueur Steam OpenID et les récompenses. Suspendu ou Désactivé bloque l’espace joueur et révoque les sessions actives, sans bloquer automatiquement le serveur de jeu."
+            hint="Actif autorise l’espace joueur Steam OpenID et les récompenses. Suspendu ou Désactivé bloque l’espace joueur (sessions actives révoquées) et l’envoi d’une récompense, sans bloquer la connexion au serveur de jeu. Le blocage de l’espace joueur concerne les joueurs qui l’ont déjà ouvert ou qui tentent de s’y connecter ; le refus de récompense s’applique à tout compte non actif."
           >
             <Select
               value={form.status}
@@ -95,15 +95,17 @@ export function SteamAccountFormModal({
             >
               {STEAM_ACCOUNT_STATUSES.map((status) => (
                 <option key={status} value={status}>
-                  {steamAccountStatusLabel(status)}
+                  {status === 'ACTIVE'
+                    ? `${steamAccountStatusLabel(status)} — espace joueur et récompenses autorisés`
+                    : `${steamAccountStatusLabel(status)} — espace joueur et récompenses bloqués`}
                 </option>
               ))}
             </Select>
           </Field>
           <InlineNotice tone="info">
-            Le statut s’applique à la connexion Steam OpenID et à chaque requête de l’espace joueur ;
-            une récompense est refusée pour un compte non actif. Les statuts ne bloquent pas la connexion
-            au serveur de jeu.
+            Passer un compte à Suspendu ou Désactivé révoque ses sessions joueur actives. Le statut est
+            contrôlé à la connexion Steam OpenID et à chaque requête de l’espace joueur ; il ne bloque pas
+            la connexion au serveur de jeu.
           </InlineNotice>
           <Field
             label="Notes internes"

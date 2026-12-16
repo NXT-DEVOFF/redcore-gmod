@@ -66,7 +66,7 @@ Le portail public `/portal` expose l’état réel des serveurs de production, l
 - Statut **Actif**, **Suspendu** ou **Désactivé**, notes internes, source du compte et dernier accès `lastLoginAt`.
 - Recherche et filtres ; consultation avec `steam-accounts.view`, modification du statut et des notes (seuls champs modifiables) avec `steam-accounts.manage`, audit complet.
 - Encart réciproque sur le dossier joueur (statut du compte et lien vers le registre filtré).
-- Un compte non actif ne peut pas accéder à l’espace joueur et une récompense lui est refusée.
+- Un compte **Actif** autorise l’espace joueur et l’envoi d’une récompense. Un compte **Suspendu** ou **Désactivé** bloque uniquement l’espace joueur (connexion refusée, sessions actives révoquées) et l’envoi d’une récompense ; il ne bloque pas la connexion au serveur de jeu, où une sanction en jeu reste nécessaire. Le blocage de l’espace joueur ne concerne que les joueurs qui l’ont déjà ouvert ou qui tentent de s’y connecter ; le refus d’une récompense s’applique à tout compte non actif, même si le joueur n’a jamais ouvert son espace.
 - Permissions : `steam-accounts.view` et `steam-accounts.manage`.
 
 ### Espace joueur (`/compte`)
@@ -75,7 +75,7 @@ Le portail public `/portal` expose l’état réel des serveurs de production, l
 - Session joueur séparée des sessions staff : cookie `rc_ps` `httpOnly`, `SameSite=Lax`, chemin `/api/player-auth`, jeton opaque haché SHA-256 en base.
 - Page en lecture seule : le joueur voit uniquement son compte, son dossier de jeu, ses sanctions et ses appels.
 - Premier accès : si le compte n’existe pas, il est provisionné automatiquement dans `SteamAccount` (statut Actif, source « Connexion Steam OpenID », sans plafond de connexion). Un compte déjà issu du dossier joueur est réutilisé : son pseudo est synchronisé avec le dossier et ses notes internes sont conservées.
-- **Suspendu** ou **Désactivé** : connexion bloquée (`account_suspended`, `account_disabled`) et sessions actives révoquées ; le statut est contrôlé à chaque requête.
+- **Suspendu** ou **Désactivé** : connexion à l’espace joueur bloquée (`account_suspended`, `account_disabled`) et sessions actives révoquées ; le statut est contrôlé à chaque requête. Ce statut ne bloque pas la connexion au serveur de jeu.
 - Déconnexion avec révocation de la session, purge des sessions expirées depuis plus de 30 jours par la rétention.
 
 ---

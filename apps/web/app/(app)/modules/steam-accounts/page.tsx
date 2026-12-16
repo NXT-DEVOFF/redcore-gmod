@@ -203,7 +203,7 @@ function SteamAccountsContent(): React.ReactElement {
             <Gamepad2 className="h-5 w-5 text-accent-bright" /> Comptes joueurs Steam
           </h1>
           <p className="mt-0.5 text-[12px] text-faint">
-            Comptes Steam alimentés par les dossiers joueurs et la connexion Steam OpenID : statut administratif, notes internes, dernière connexion au portail et lien vers le dossier joueur suivi par les agents.
+            Comptes Steam alimentés par les dossiers joueurs et la connexion Steam OpenID : statut administratif (espace joueur et récompenses uniquement, pas la connexion au serveur de jeu), notes internes, dernière connexion au portail et lien vers le dossier joueur suivi par les agents.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -215,12 +215,16 @@ function SteamAccountsContent(): React.ReactElement {
 
       {data.error ? <InlineNotice tone="danger">{data.error}</InlineNotice> : null}
 
-      <InlineNotice tone="info" title="Comptes créés par le dossier joueur ou la connexion Steam OpenID">
+      <InlineNotice tone="info" title="Statut Suspendu ou Désactivé : espace joueur et récompenses bloqués, pas le serveur de jeu">
         Un compte apparaît automatiquement dès qu’un joueur est suivi par un agent ou se connecte pour la
         première fois à l’espace joueur (vérification Steam OpenID côté serveur). Le staff gère uniquement le
-        statut et les notes internes : un compte Actif peut se connecter, un compte Suspendu ou Désactivé est
-        bloqué et ses sessions joueur actives sont révoquées. Le statut ne bloque pas la connexion au serveur
-        de jeu ; une sanction en jeu reste nécessaire pour une action sur un joueur. Chaque modification est auditée.
+        statut et les notes internes : un compte Actif autorise l’espace joueur et l’envoi d’une récompense ;
+        un compte Suspendu ou Désactivé bloque uniquement l’espace joueur et l’envoi d’une récompense. Le
+        refus de récompense s’applique à tout compte non actif, même si le joueur n’a jamais ouvert son
+        espace. Pour les joueurs qui ont déjà ouvert leur espace, les sessions actives sont révoquées
+        immédiatement (toute nouvelle connexion est aussi refusée). Ce statut ne bloque pas la connexion au
+        serveur de jeu : une sanction en jeu reste nécessaire pour agir sur un joueur. Chaque modification
+        est auditée.
       </InlineNotice>
 
       {!canManage ? (
@@ -252,19 +256,19 @@ function SteamAccountsContent(): React.ReactElement {
             <StatCard
               label="Actifs"
               value={String(stats?.active ?? 0)}
-              hint="Comptes suivis actifs"
+              hint="Espace joueur et récompenses autorisés"
               tone="success"
             />
             <StatCard
               label="Suspendus"
               value={String(stats?.suspended ?? 0)}
-              hint="Suivi administratif suspendu"
+              hint="Espace joueur et récompenses bloqués, pas le serveur de jeu"
               tone="warning"
             />
             <StatCard
               label="Désactivés"
               value={String(stats?.disabled ?? 0)}
-              hint="Comptes archivés"
+              hint="Espace joueur et récompenses bloqués, pas le serveur de jeu"
               tone="neutral"
             />
           </div>

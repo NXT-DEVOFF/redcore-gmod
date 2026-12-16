@@ -58,7 +58,8 @@ type AssertionResult =
  *
  * Le compte `SteamAccount` est la référence : un compte inconnu est provisionné
  * au statut Actif (sans plafond), puis son statut est contrôlé à chaque connexion.
- * Suspendu ou Désactivé bloque l'accès.
+ * Suspendu ou Désactivé bloque l'accès à l'espace joueur, pas la connexion au
+ * serveur de jeu.
  */
 @Injectable()
 export class PlayerAuthService {

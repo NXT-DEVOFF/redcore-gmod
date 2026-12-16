@@ -53,6 +53,12 @@ export function SteamAccountCard({
         ) : null}
       </div>
 
+      {account.status !== 'ACTIVE' ? (
+        <p className="rounded-md border border-line/70 bg-surface/40 px-2.5 py-1.5 text-[10.5px] leading-relaxed text-faint">
+          Espace joueur et envoi de récompense bloqués ; connexion au serveur de jeu non bloquée. Ce blocage de l’espace joueur concerne les joueurs qui ont déjà ouvert leur espace ou qui tentent de s’y connecter ; le refus de récompense s’applique à tout compte non actif.
+        </p>
+      ) : null}
+
       <div className="flex items-start justify-between gap-3">
         <h2 className="flex min-w-0 items-center gap-1.5 break-words text-[13px] font-medium text-ink">
           <Gamepad2 className="h-3.5 w-3.5 shrink-0 text-accent-bright" />

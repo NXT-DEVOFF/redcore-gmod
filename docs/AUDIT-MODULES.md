@@ -64,7 +64,7 @@ exécuté dans Garry's Mod.
 | Recrutements | suivi des candidatures staff (poste, contact, motivation, note interne), statut initial Nouvelle obligatoire, étapes jusqu’à Accepté/Refusé, recherche et filtres, statistiques, audit avant/après, permissions `recruitment.view`/`recruitment.manage`, rôles personnalisés et mode lecture seule | 100 % local — navigateur non testé |
 | Planning staff | créneaux de garde (membre assigné, début/fin, notes), statut dérivé des horaires (À venir, En cours, Passé), recherche et filtres, statistiques, audit avant/après, permissions `planning.view`/`planning.manage`, rôles personnalisés et mode lecture seule | 100 % local — navigateur non testé |
 | Objectifs d’équipe | objectifs internes (responsable, échéance facultative, progression 0–100, statut En cours/Atteint/Abandonné), recherche et filtres, statistiques, règles de cohérence progression/statut, audit avant/après, permissions `goals.view`/`goals.manage`, rôles personnalisés et mode lecture seule | 100 % local — navigateur non testé |
-| Comptes joueurs Steam | registre alimenté automatiquement par le dossier joueur (agent) ou la connexion Steam OpenID, sans création ni suppression manuelle par le staff (SteamID64 validé, SteamID32 et URL dérivés, pseudo synchronisé avec le dossier joueur, source du compte, statut Actif/Suspendu/Désactivé et notes internes modifiables seuls, statut appliqué au refus des récompenses et à la connexion Steam OpenID, encart réciproque sur le dossier joueur avec statut et lien vers le registre filtré), connexion Steam OpenID et espace joueur `/compte` (compte, dossier de jeu, sanctions, appels), recherche et filtres, statistiques, audit avant/après sans SteamID64 complet, permissions `steam-accounts.view`/`steam-accounts.manage`, rôles personnalisés et mode lecture seule | 100 % local — registre, dossier joueur et espace joueur `/compte` testés dans Chrome réel |
+| Comptes joueurs Steam | registre alimenté automatiquement par le dossier joueur (agent) ou la connexion Steam OpenID, sans création ni suppression manuelle par le staff (SteamID64 validé, SteamID32 et URL dérivés, pseudo synchronisé avec le dossier joueur, source du compte, statut Actif/Suspendu/Désactivé et notes internes modifiables seuls, statut bloquant uniquement l’espace joueur et l’envoi d’une récompense, pas la connexion au serveur de jeu, encart réciproque sur le dossier joueur avec statut et lien vers le registre filtré), connexion Steam OpenID et espace joueur `/compte` (compte, dossier de jeu, sanctions, appels), recherche et filtres, statistiques, audit avant/après sans SteamID64 complet, permissions `steam-accounts.view`/`steam-accounts.manage`, rôles personnalisés et mode lecture seule | 100 % local — registre, dossier joueur et espace joueur `/compte` testés dans Chrome réel |
 | DarkRP | CRUD métier, publication, génération Lua, commande agent, déploiement SUCCEEDED | 100 % local — application DarkRP réelle non testée |
 | Addons | inventaire, conflits de versions/ateliers, exploration `FILES` par l'agent | 100 % local — sortie réelle GMod non testée |
 | Studio Lua | création, analyse, modification d'extrait | 100 % local |
@@ -808,9 +808,11 @@ et `steam-accounts.manage` (ADMIN, MODERATOR) sur les rôles système existants.
 - Identité : `parseSteamAccountId` valide la plage individuelle Valve et dérive le
   SteamID32 et l’URL publique sans appel réseau. Le registre est désormais relié à la
   connexion Steam OpenID et à l’espace joueur (voir la mise à jour ci-dessous) : le statut
-  Actif autorise la connexion, Suspendu ou Désactivé la bloque et révoque les sessions
-  joueur. Il ne bloque toujours pas la connexion au serveur de jeu, mais il bloque
-  l’attribution d’une récompense en argent (`STEAM_ACCOUNT_INACTIVE`).
+  Actif autorise l’espace joueur, Suspendu ou Désactivé bloque la connexion à l’espace
+  joueur et révoque les sessions actives. Ce statut ne bloque pas la connexion au serveur
+  de jeu (une sanction en jeu reste nécessaire) : il bloque uniquement l’espace joueur
+  (pour les joueurs qui l’ont déjà ouvert ou qui tentent de s’y connecter) et l’envoi
+  d’une récompense (`STEAM_ACCOUNT_INACTIVE`), refusée pour tout compte non actif.
 
 Limites (périmètre initial) : UI non testée dans un navigateur réel ; registre local seul
 avant l’ajout de l’espace joueur ; build non déployé en production.
@@ -857,7 +859,8 @@ déployé en production.
 La migration `20261216050000_player_auth` ajoute la table `PlayerAuthSession` (session
 joueur dédiée, jeton haché SHA-256) et la colonne `SteamAccount.lastLoginAt`. Le registre
 staff `SteamAccount` est la référence de la connexion : Actif autorise l’espace joueur,
-Suspendu ou Désactivé bloque la connexion et révoque les sessions joueur actives.
+Suspendu ou Désactivé bloque l’accès à l’espace joueur et révoque les sessions joueur
+actives, sans bloquer la connexion au serveur de jeu.
 
 - `scripts/audit-modules.mjs` : **26 contrôles Comptes joueurs Steam** (dont espace joueur
   protégé sans session → 401, routes espace joueur exposées dans OpenAPI, initiation Steam
@@ -953,6 +956,10 @@ réponse 404). Le staff consulte les comptes et modifie seulement le statut et l
 - Interface `/modules/steam-accounts` : modale d’édition seule (SteamID64 et pseudo en
   lecture seule, statut et notes), source du compte affichée, aucun bouton « Nouveau
   compte » ni « Supprimer ».
+- Libellés du statut : dans le registre, dans la modale et sur le dossier joueur,
+  Suspendu ou Désactivé est présenté comme bloquant uniquement l’espace joueur (pour les
+  joueurs qui l’ont déjà ouvert ou qui tentent de s’y connecter, sessions actives
+  révoquées) et l’envoi d’une récompense, jamais la connexion au serveur de jeu.
 - Vérifications : `scripts/audit-steam-accounts.mjs` **48/48** ;
   `scripts/audit-modules.mjs` **472/472** (dont 26 contrôles Comptes joueurs Steam et le
   parcours agent → dossier joueur → compte Steam avec resynchronisation d’un joueur

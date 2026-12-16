@@ -470,8 +470,9 @@ export default function PlayerAccountView(): React.ReactElement {
               </div>
 
               <p className="mt-5 border-t border-line/70 pt-4 text-[11px] leading-relaxed text-faint">
-                Un compte Steam suspendu ou désactivé par l’équipe est bloqué à la connexion. Vos
-                sanctions et vos appels ne sont visibles que par vous et par le staff autorisé.
+                Un compte Steam suspendu ou désactivé par l’équipe est bloqué à la connexion à cet
+                espace joueur ; ce statut ne bloque pas la connexion au serveur de jeu. Vos sanctions
+                et vos appels ne sont visibles que par vous et par le staff autorisé.
               </p>
             </Card>
           </div>

@@ -595,8 +595,9 @@ et actions automatiques testées avant activation.
   première connexion Steam OpenID (`Connexion Steam OpenID`), sans création ni suppression
   manuelle par le staff. SteamID64 validé (17 chiffres, compte individuel dans la plage
   Valve), SteamID32 et URL de profil dérivés sans appel réseau, pseudo synchronisé avec le
-  dossier joueur, source du compte, statut Actif / Suspendu / Désactivé et notes internes
-  facultatives. Recherche sur pseudo, SteamID64, SteamID32, notes et nom du dossier,
+  dossier joueur, source du compte, statut Actif / Suspendu / Désactivé (bloque l’espace
+  joueur et l’envoi d’une récompense, pas la connexion au serveur de jeu) et notes
+  internes facultatives. Recherche sur pseudo, SteamID64, SteamID32, notes et nom du dossier,
   filtres Tous / Actifs / Suspendus / Désactivés, statistiques (total, actifs, suspendus,
   désactivés, liés à un dossier), tri des actifs en tête puis par mise à jour, affichage
   progressif par blocs de 30.
@@ -616,9 +617,11 @@ et actions automatiques testées avant activation.
   `https://steamcommunity.com/profiles/<SteamID64>` sans appel réseau pour le registre.
   Depuis l’ajout de l’espace joueur Steam OpenID (ci-dessous), le registre est la
   référence de la connexion : Actif autorise l’espace joueur, Suspendu ou Désactivé
-  bloque la connexion et révoque les sessions joueur. Le statut ne bloque pas la
-  connexion au serveur de jeu (les sanctions restent l’action en jeu), mais il bloque
-  l’attribution d’une récompense en argent (`STEAM_ACCOUNT_INACTIVE`).
+  bloque la connexion à l’espace joueur et révoque les sessions actives. Ce statut ne
+  bloque pas la connexion au serveur de jeu (les sanctions restent l’action en jeu) :
+  il bloque uniquement l’espace joueur (pour les joueurs qui l’ont déjà ouvert ou qui
+  tentent de s’y connecter) et l’envoi d’une récompense (`STEAM_ACCOUNT_INACTIVE`),
+  refusée pour tout compte non actif.
 - Modification partielle idempotente sans audit si rien ne change ; audit
   `steam-account.updated` uniquement (champs modifiés et instantanés avant/après
   complets, `targetType` `steam-account`). Les métadonnées d’audit utilisent le SteamID32,
@@ -660,8 +663,8 @@ et actions automatiques testées avant activation.
   relecteur ni données d’un autre joueur). `POST /api/player-auth/logout` révoque la
   session. Session dédiée en cookie `rc_ps` httpOnly/SameSite=Lax limité à
   `/api/player-auth`, jeton opaque haché SHA-256 en base ; le statut du registre est
-  contrôlé à la connexion et à chaque requête. Suspendu ou Désactivé est bloqué avec un
-  retour explicite (`steam_error=account_suspended|account_disabled`) et sans session ;
+  contrôlé à la connexion et à chaque requête. Suspendu ou Désactivé bloque l’accès à
+  l’espace joueur avec un retour explicite (`steam_error=account_suspended|account_disabled`) et sans session ;
   un changement de statut non Actif révoque les sessions joueur actives. Audits
   `player.login` (avec `provisioned`), `player.login.blocked`, `player.login.failed` et
   `player.logout` sans SteamID64 complet. Page statique `/compte` : bouton « Se connecter
