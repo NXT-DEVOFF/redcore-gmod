@@ -1,12 +1,17 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuditService } from '../common/audit.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import type { AuthUser } from '../common/types';
-import { CreateSteamAccountDto, UpdateSteamAccountDto } from './dto';
+import { UpdateSteamAccountDto } from './dto';
 import { SteamAccountsService } from './steam-accounts.service';
 
+/**
+ * Comptes joueurs Steam : les comptes sont provisionnes automatiquement depuis
+ * les dossiers joueurs (agents) et la connexion Steam OpenID. Le staff consulte
+ * et gere uniquement le statut et les notes internes.
+ */
 @ApiTags('steam-accounts')
 @Controller('steam-accounts')
 export class SteamAccountsController {
@@ -22,30 +27,9 @@ export class SteamAccountsController {
     return this.steamAccounts.list(q, scope);
   }
 
-  @Post()
-  @RequirePermissions('steam-accounts.manage')
-  @ApiOperation({ summary: 'Ajoute un compte joueur Steam (statut initial Actif)' })
-  async create(@Body() dto: CreateSteamAccountDto, @CurrentUser() actor: AuthUser) {
-    const account = await this.steamAccounts.create(dto, actor);
-    await this.audit.log({
-      actorId: actor.id,
-      actorLabel: actor.email,
-      action: 'steam-account.created',
-      targetType: 'steam-account',
-      targetId: account.id,
-      metadata: {
-        displayName: account.displayName,
-        status: account.status,
-        steamId32: account.steamId32,
-        notes: account.notes,
-      },
-    });
-    return { account };
-  }
-
   @Patch(':id')
   @RequirePermissions('steam-accounts.manage')
-  @ApiOperation({ summary: 'Met a jour un compte joueur Steam (pseudo, statut, notes)' })
+  @ApiOperation({ summary: 'Met a jour le statut et les notes internes d’un compte joueur Steam' })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateSteamAccountDto,
@@ -71,26 +55,5 @@ export class SteamAccountsController {
       });
     }
     return { account: result.account };
-  }
-
-  @Delete(':id')
-  @RequirePermissions('steam-accounts.manage')
-  @ApiOperation({ summary: 'Supprime un compte joueur Steam' })
-  async remove(@Param('id') id: string, @CurrentUser() actor: AuthUser) {
-    const account = await this.steamAccounts.remove(id);
-    await this.audit.log({
-      actorId: actor.id,
-      actorLabel: actor.email,
-      action: 'steam-account.deleted',
-      targetType: 'steam-account',
-      targetId: id,
-      metadata: {
-        displayName: account.displayName,
-        status: account.status,
-        steamId32: account.steamId32,
-        notes: account.notes,
-      },
-    });
-    return { success: true };
   }
 }

@@ -4,12 +4,20 @@ import { AutomationsModule } from '../automations/automations.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { OperationsModule } from '../operations/operations.module';
 import { RealtimeModule } from '../realtime/realtime.module';
+import { SteamAccountsModule } from '../steam-accounts/steam-accounts.module';
 import { AgentAuthGuard } from './agent-auth.guard';
 import { AgentController } from './agent.controller';
 import { AgentService } from './agent.service';
 
 @Module({
-  imports: [RealtimeModule, NotificationsModule, AnticheatModule, OperationsModule, AutomationsModule],
+  imports: [
+    RealtimeModule,
+    NotificationsModule,
+    AnticheatModule,
+    OperationsModule,
+    AutomationsModule,
+    SteamAccountsModule,
+  ],
   controllers: [AgentController],
   providers: [AgentService, AgentAuthGuard],
   exports: [AgentService],

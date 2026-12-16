@@ -1,8 +1,9 @@
 /**
  * REDCORE — comptes joueurs Steam.
  *
- * Registre local tenu par le staff : le SteamID64 est valide et normalise,
- * le SteamID32 et l'URL de profil sont derives sans appel externe a Steam.
+ * Comptes joueurs Steam alimentes par les dossiers joueurs (agents) et la
+ * connexion Steam OpenID : SteamID64 valide, SteamID32 et URL derives sans appel
+ * externe ; le staff gere le statut et les notes internes.
  */
 
 export const STEAM_ACCOUNT_STATUSES = ['ACTIVE', 'SUSPENDED', 'DISABLED'] as const;

@@ -590,25 +590,27 @@ et actions automatiques testées avant activation.
 
 ### Livré — Comptes joueurs Steam (15 décembre 2026)
 
-- Module `/modules/steam-accounts` : registre staff des comptes joueurs Steam. SteamID64
-  obligatoire (17 chiffres, compte individuel dans la plage Valve), SteamID32 et URL de
-  profil dérivés sans appel réseau, pseudo, statut Actif / Suspendu / Désactivé, notes
-  internes facultatives et rattachement automatique au dossier joueur existant par
-  SteamID. Recherche sur pseudo, SteamID64, SteamID32, notes et nom du dossier, filtres
-  Tous / Actifs / Suspendus / Désactivés, statistiques (total, actifs, suspendus,
+- Module `/modules/steam-accounts` : registre des comptes joueurs Steam alimenté
+  automatiquement par le dossier joueur ingéré par l’agent (`Dossier joueur`) ou par la
+  première connexion Steam OpenID (`Connexion Steam OpenID`), sans création ni suppression
+  manuelle par le staff. SteamID64 validé (17 chiffres, compte individuel dans la plage
+  Valve), SteamID32 et URL de profil dérivés sans appel réseau, pseudo synchronisé avec le
+  dossier joueur, source du compte, statut Actif / Suspendu / Désactivé et notes internes
+  facultatives. Recherche sur pseudo, SteamID64, SteamID32, notes et nom du dossier,
+  filtres Tous / Actifs / Suspendus / Désactivés, statistiques (total, actifs, suspendus,
   désactivés, liés à un dossier), tri des actifs en tête puis par mise à jour, affichage
   progressif par blocs de 30.
 - API `/api/steam-accounts` : `GET` (`steam-accounts.view`) renvoie `{ accounts, stats }`
   avec `q` (100 caractères max, insensible à la casse et aux accents) et `scope` (`all`,
-  `active`, `suspended`, `disabled`, insensible à la casse) ; `POST`
-  (`steam-accounts.manage`) crée toujours un compte Actif ; `PATCH /:id` et `DELETE /:id`.
-  Validation stricte : SteamID64 exactement 17 chiffres et dans la plage individuelle,
-  pseudo 3–120, notes 1000 max (vide ou `null` = aucune note), `null` et types non
-  textuels refusés, champ supplémentaire refusé (`status` fourni à la création refusé),
-  SteamID64 immuable en modification, paramètres de requête répétés ou non textuels
-  refusés en 400, création dans une transaction sérialisable (deux créations
-  concurrentes du même SteamID donnent un seul compte), aucun plafond de comptes,
-  doublon refusé en 409 (`STEAM_ACCOUNT_EXISTS`) y compris en création concurrente.
+  `active`, `suspended`, `disabled`, insensible à la casse). `POST` et `DELETE` ne sont
+  plus exposés (404) ; `PATCH /:id` (`steam-accounts.manage`) modifie uniquement `status`
+  (Actif/Suspendu/Désactivé, insensible à la casse) et `notes` (1000 caractères max, vide
+  ou `null` = aucune note) ; pseudo, SteamID64 et tout champ supplémentaire sont refusés
+  en 400. Paramètres de requête répétés ou non textuels refusés en 400. Provisionnement
+  automatique sans plafond : `findOrProvisionForPlayerLogin` à la connexion Steam OpenID
+  et `syncFromPlayerDossiers` à l’ingestion des joueurs par l’agent (`createMany` avec
+  `skipDuplicates`, mises à jour ciblées des pseudos changés, statut et notes jamais
+  écrasés).
 - Identité : `parseSteamAccountId` dans `packages/shared/src/steam-accounts.ts` valide la
   plage `76561197960265728`–`76561202255233023`, dérive le SteamID32 et l’URL publique
   `https://steamcommunity.com/profiles/<SteamID64>` sans appel réseau pour le registre.
@@ -618,18 +620,18 @@ et actions automatiques testées avant activation.
   connexion au serveur de jeu (les sanctions restent l’action en jeu), mais il bloque
   l’attribution d’une récompense en argent (`STEAM_ACCOUNT_INACTIVE`).
 - Modification partielle idempotente sans audit si rien ne change ; audit
-  `steam-account.created`, `.updated` (champs modifiés et instantanés avant/après
-  complets) et `.deleted` (`targetType` `steam-account`). Les métadonnées d’audit
-  utilisent le SteamID32, jamais le SteamID64 complet.
+  `steam-account.updated` uniquement (champs modifiés et instantanés avant/après
+  complets, `targetType` `steam-account`). Les métadonnées d’audit utilisent le SteamID32,
+  jamais le SteamID64 complet.
 - Permissions `steam-accounts.view` (ADMIN, MODERATOR, SUPPORT) et
   `steam-accounts.manage` (ADMIN, MODERATOR ; OWNER conserve le joker `*`) ; DEVELOPER
   n’a aucune permission comptes Steam. Migration `20261216030000_steam_accounts`
   (table `SteamAccount`, enum `SteamAccountStatus`, permissions des rôles existants).
 - Page `/modules/steam-accounts` (`SteamAccountCard` et `SteamAccountFormModal`
   séparés) : accès refusé sans `steam-accounts.view`, lecture seule sans
-  `steam-accounts.manage`, aperçu du SteamID32 et du profil pendant la saisie, SteamID64
-  verrouillé en édition, statut verrouillé Actif à la création, notes longues
-  repliables, lien vers le dossier joueur et le profil Steam, suppression confirmée,
+  `steam-accounts.manage`, modale d’édition seule (SteamID64 et pseudo en lecture seule,
+  statut et notes modifiables), source du compte affichée, aucun bouton de création ni de
+  suppression, notes longues repliables, lien vers le dossier joueur et le profil Steam,
   actualisation silencieuse toutes les 30 s, badge « résultat(s) sur total » distinct du
   compteur simple, boutons désactivés pendant une action, recherche initiale lue depuis
   `?q=` pour les liens entrants.
@@ -648,9 +650,11 @@ et actions automatiques testées avant activation.
   /api/player-auth/steam/callback` vérifie l’état, l’`op_endpoint`, l’identité Steam
   `https://steamcommunity.com/openid/id/<SteamID64>`, les champs signés et `return_to`,
   puis confirme l’assertion par `check_authentication` serveur à serveur. Un compte
-  inconnu est provisionné dans `SteamAccount` (statut Actif, pseudo du dossier joueur ou
-  « Joueur Steam <SteamID32> », transaction sérialisable, sans plafond de connexion) ; le
-  pseudo et les notes du staff ne sont jamais écrasés. `GET /api/player-auth/me` renvoie uniquement le
+  inconnu est provisionné dans `SteamAccount` (statut Actif, source « Connexion Steam
+  OpenID », pseudo du dossier joueur ou « Joueur Steam <SteamID32> », transaction
+  sérialisable, sans plafond de connexion) ; un compte existant réutilise son statut et
+  ses notes internes, et son pseudo suit le dossier joueur s’il existe.
+  `GET /api/player-auth/me` renvoie uniquement le
   compte, le dossier de jeu (pseudo, temps de jeu, présences), les sanctions (sans
   preuve, IP, risque ni auteur) et les appels du joueur connecté (sans identité du
   relecteur ni données d’un autre joueur). `POST /api/player-auth/logout` révoque la
@@ -672,6 +676,24 @@ et actions automatiques testées avant activation.
   arrivaient ensemble. Vérification dédiée `scripts/audit-player-auth.mjs`
   (36 contrôles, faux fournisseur OpenID local et API de test).
 
+### Ajustement — Comptes Steam alimentés automatiquement (16 décembre 2026)
+
+- Création et suppression manuelles retirées : `POST /api/steam-accounts` et
+  `DELETE /api/steam-accounts/:id` supprimés (contrôleur, service, DTO, UI) et refusés en
+  404 ; le staff consulte les comptes et modifie seulement statut et notes via
+  `PATCH /api/steam-accounts/:id`. Pseudo et SteamID64 immuables.
+- Alimentation automatique : compte créé par le dossier joueur lors de l’ingestion agent
+  (`AgentService.ingestPlayers` → `SteamAccountsService.syncFromPlayerDossiers`) ou par la
+  première connexion Steam OpenID (`findOrProvisionForPlayerLogin`). Synchronisation des
+  pseudos sans écraser statut ni notes ; aucun compte supprimé par le staff.
+- Vérifications : `scripts/audit-steam-accounts.mjs` réécrit (**48/48**),
+  `scripts/audit-modules.mjs` adapté (**472/472**, dont **26** contrôles Comptes joueurs
+  Steam avec le parcours agent → dossier joueur → compte Steam et la resynchronisation
+  d’un joueur renommé : pseudo mis à jour, statut Suspendu et notes conservés),
+  `scripts/audit-player-auth.mjs` adapté (**36/36** sur 5 exécutions consécutives),
+  `npm test` 26/26, typecheck 0 erreur, build API et export statique web réussis,
+  nettoyage des données de test.
+
 ### Tests phase 8 — Portail joueur, Récompenses, Appels, Rapports, Thèmes, Widgets, Marketplace, Journal de bord, Sondages internes, Événements RP, Base de connaissances, Recrutements, Planning staff, Objectifs d’équipe, Comptes joueurs Steam et Espace joueur Steam OpenID (16 décembre 2026)
 
 | Test | Résultat |
@@ -681,9 +703,9 @@ et actions automatiques testées avant activation.
 | `npm run build -w @redcore/api` | ✅ succès |
 | Export statique `NEXT_STATIC_EXPORT=1 npm run build -w @redcore/web` | ✅ 68 pages statiques générées, 66 fichiers HTML, `/portal`, `/modules/portal`, `/modules/steam-accounts`, `/compte`, `/modules/rewards`, `/modules/appeals`, `/modules/reports`, `/modules/themes`, `/modules/widgets`, `/modules/marketplace`, `/modules/handover`, `/modules/polls`, `/modules/events`, `/modules/knowledge`, `/modules/recruitment`, `/modules/planning` et `/modules/goals` présents |
 | Migrations locales `20261215150000_portal_player`, `20261215160000_portal_role_permissions`, `20261215170000_rewards`, `20261215180000_sanction_appeals`, `20261215190000_reports`, `20261215200000_themes`, `20261215210000_widgets`, `20261215220000_marketplace`, `20261215230000_handover`, `20261215234500_polls`, `20261215235500_events`, `20261215235900_knowledge`, `20261216000000_recruitment`, `20261216010000_planning`, `20261216020000_goals`, `20261216030000_steam_accounts`, `20261216040000_reward_items`, `20261216050000_player_auth` | ✅ appliquées sur MariaDB `127.0.0.1:3307` (59 tables, 27 migrations) |
-| Audit local `scripts/audit-modules.mjs` | ✅ 480/480 contrôles, dont 11 pour le portail, 29 pour les récompenses, 11 pour les appels, 12 pour les rapports, 12 pour les thèmes, 18 pour les widgets, 14 pour le marketplace, 18 pour le journal de bord, 29 pour les sondages internes, 27 pour les événements RP, 26 pour la base de connaissances, 25 pour les recrutements, 26 pour le planning staff, 30 pour les objectifs d’équipe et 34 pour les comptes joueurs Steam / l’espace joueur |
-| Vérification dédiée Espace joueur Steam OpenID (36 contrôles, `scripts/audit-player-auth.mjs`, faux fournisseur OpenID local et API de test) | ✅ 401 sans session, redirection OpenID (`checkid_setup`, état signé, cookie `rc_psteam`), rejet sans cookie d’état ou état différent, callback valide et session `rc_ps` httpOnly/SameSite/Lax, provisionnement du compte inconnu dans `SteamAccount`, session hachée SHA-256, `/me` limité au compte/dossier/sanctions/appels du joueur, registre staff avec `lastLoginAt`, notes internes/preuves/identités staff/autres joueurs masquées, cloisonnement cookies staff/joueur, cookie falsifié rejeté, déconnexion et révocation, `returnTo` externe ignoré, compte existant (pseudo et notes conservés), Suspendu → session révoquée et connexion bloquée (`account_suspended`), Désactivé → bloqué (`account_disabled`), audits sans SteamID64 complet, assertion falsifiée/`is_valid:false` rejetées, Steam indisponible (`steam_unavailable`), annulation (`cancelled`), deux premières connexions concurrentes (un seul compte, deux sessions), session expirée refusée, suppression du compte en cascade, au-delà de 500 comptes existants la connexion d’un nouveau compte est acceptée (aucun plafond, 501e compte Actif créé et session ouverte), 5 exécutions consécutives 36/36 après correction de l’interblocage des connexions simultanées et suppression du plafond de connexion |
-| Vérification directe API Comptes joueurs Steam après liaison (`scripts/audit-steam-accounts.mjs`) | ✅ 97/97 contrôles (aucune régression) : compte Steam et statut Actif/Suspendu exposés sur le dossier joueur, masquage sans `steam-accounts.view`, lien retiré après suppression du compte |
+| Audit local `scripts/audit-modules.mjs` | ✅ 472/472 contrôles, dont 11 pour le portail, 29 pour les récompenses, 11 pour les appels, 12 pour les rapports, 12 pour les thèmes, 18 pour les widgets, 14 pour le marketplace, 18 pour le journal de bord, 29 pour les sondages internes, 27 pour les événements RP, 26 pour la base de connaissances, 25 pour les recrutements, 26 pour le planning staff, 30 pour les objectifs d’équipe et 26 pour les comptes joueurs Steam / l’espace joueur |
+| Vérification dédiée Espace joueur Steam OpenID (36 contrôles, `scripts/audit-player-auth.mjs`, faux fournisseur OpenID local et API de test) | ✅ 401 sans session, redirection OpenID (`checkid_setup`, état signé, cookie `rc_psteam`), rejet sans cookie d’état ou état différent, callback valide et session `rc_ps` httpOnly/SameSite/Lax, provisionnement du compte inconnu dans `SteamAccount`, session hachée SHA-256, `/me` limité au compte/dossier/sanctions/appels du joueur, registre staff avec `lastLoginAt`, notes internes/preuves/identités staff/autres joueurs masquées, cloisonnement cookies staff/joueur, cookie falsifié rejeté, déconnexion et révocation, `returnTo` externe ignoré, compte issu du dossier joueur (pseudo synchronisé, statut et notes conservés), Suspendu → session révoquée et connexion bloquée (`account_suspended`), Désactivé → bloqué (`account_disabled`), audits sans SteamID64 complet, assertion falsifiée/`is_valid:false` rejetées, Steam indisponible (`steam_unavailable`), annulation (`cancelled`), deux premières connexions concurrentes (un seul compte, deux sessions), session expirée refusée, suppression du compte en cascade, au-delà de 500 comptes existants la connexion d’un nouveau compte est acceptée (aucun plafond, 501e compte Actif créé et session ouverte), 5 exécutions consécutives 36/36 après correction de l’interblocage des connexions simultanées et suppression du plafond de connexion |
+| Vérification directe API Comptes joueurs Steam après liaison (`scripts/audit-steam-accounts.mjs`) | ✅ 48/48 contrôles : compte Steam et statut Actif/Suspendu exposés sur le dossier joueur, masquage sans `steam-accounts.view`, compte conservé (aucune suppression staff) |
 | Vérification navigateur réelle de l’espace joueur Steam OpenID (Chrome headless, 11 contrôles sur l’export statique et faux fournisseur OpenID local) | ✅ page non connectée sans donnée, clic sur « Se connecter avec Steam », retour sur `/compte` avec cookie `rc_ps` httpOnly/SameSite=Lax/chemin `/api/player-auth`, compte Actif, dossier de jeu, statistiques, sanctions et appels, notes internes/preuves/identité staff/autre joueur masqués, session conservée au rechargement, Suspendu en session → accès bloqué et cookie effacé, reconnexion Suspendu → `account_suspended` sans session, Désactivé → `account_disabled` sans session, réactivation puis déconnexion avec session révoquée, aucune erreur JavaScript |
 | Vérification navigateur réelle du lien dossier joueur ↔ registre après refactorisation (Chrome headless via Next dev, 7 contrôles) | ✅ encart Compte Steam (pseudo, badge Actif puis Suspendu), lien vers `/modules/steam-accounts?q=<SteamID64>`, recherche préremplie et filtrée sur le seul compte, retour au registre sans `?q=` réinitialisant la recherche, badge Non inscrit et message dédié sans compte, note interne masquée, aucune erreur JavaScript |
 | `GET /api/portal` sans session | ✅ 200 ; `GET /api/portal/posts` sans session → 401 |
@@ -717,8 +739,8 @@ et actions automatiques testées avant activation.
 | Rôles système existants après migration Planning staff | ✅ ADMIN et MODERATOR `planning.view` + `planning.manage`, SUPPORT `planning.view`, DEVELOPER aucune permission planning |
 | Vérification directe API Objectifs d’équipe (154 contrôles) | ✅ 401 sans session (lecture, création, modification, suppression), 26 créations invalides 400 (corps vide, intitulé/responsable bornes et types, description trop longue/non textuelle, dates invalides/impossible/passée/vide/non textuelle, progression négative/supérieure à 100/décimale/texte/`null`/booléenne/100, champ supplémentaire, `status` fourni `DONE` ou `ACTIVE`), validations de requête (scope invalide, `q` trop long, paramètres répétés refusés, paramètre imbriqué ignoré sans erreur serveur, scope insensible à la casse), rôles personnalisés (gestion création/modification/suppression 200/201, lecture seule lecture 200 et écriture 403, sans permission 403), état initial vide et statistiques à zéro, création A/B/C (espaces retirés, description blanche normalisée à `null`, échéance facultative, statut En cours et libellé, progression 0 par défaut ou saisie, auteur par nom), tri par échéance croissante puis sans échéance, statistiques globales et moyenne arrondie, recherches titre/responsable/description insensibles à la casse et aux accents, filtres En cours / Atteints / Abandonnés, audits `goal.created` complets, échéance d’A repassée en base via Prisma : tri en retard puis modification avec la même échéance passée acceptée 200 et conservée, objectif A inchangé après refus 403, effacement de description audité, conflit progression 100 sur En cours 400, passage à Atteint fixant 100 avec audit statut + progression, progression 90 refusée sur Atteint, réouverture sans baisse refusée 400, réouverture à 80 auditée, annulation conservant la progression, passage Abandonné → Atteint fixant 100, retour En cours à 60 puis abandon, modification complète de A avec audit avant/après des cinq champs, modification identique de B sans nouvel audit, 21 modifications invalides 400 sans effet, statistiques et filtres finaux, 404 modification/suppression inexistante, suppression de B avec audit `goal.deleted`, absence, seconde suppression 404, suppression de A et C, état final sans objectif et statistiques à zéro, plafond de 200 objectifs atteint via 200 objectifs créés en base puis création supplémentaire refusée en 400 `GOALS_LIMIT` avec statistiques à 200 et retour à zéro après suppression |
 | Rôles système existants après migration Objectifs d’équipe | ✅ ADMIN et MODERATOR `goals.view` + `goals.manage`, SUPPORT `goals.view`, DEVELOPER aucune permission goals |
-| Vérification directe API Comptes joueurs Steam (97 contrôles, `scripts/audit-steam-accounts.mjs`) | ✅ 401 sans session (lecture, création, modification, suppression), 21 créations invalides 400 (SteamID64 absent/null/nombre/16/18 chiffres/lettres/espace/plage basse/haute, pseudo absent/null/nombre/court/long, notes trop longues/nombre/objet, statut fourni, champ supplémentaire), 12 modifications invalides 400 (statut inconnu/null/nombre, SteamID64 non modifiable, pseudo null/nombre/court/long, notes nombre/objet/trop longues, champ supplémentaire), création A/B normalisée (espaces retirés, notes nulles, statut Actif, SteamID32 et URL dérivés), doublons 409, recherche par pseudo sans accents, SteamID64, SteamID32 et notes, filtres Actifs/Suspendus/Désactivés, tri actifs avant suspendus, audit `steam-account.created`/`.updated` avant/après/`.deleted` sans SteamID64 complet, modification identique et PATCH vide sans nouvel audit, notes blanches normalisées à `null`, statut insensible à la casse, rattachement au dossier joueur et recherche par nom du dossier, dossier joueur exposant le compte Steam sans notes internes, statut Suspendu reflété sur le dossier, masquage sans `steam-accounts.view`, lien retiré après suppression, création concurrente même SteamID (un 201 et un 409), suppression sans supprimer le dossier joueur, 404 sur compte inexistant, aucune limite de 500 comptes : deux créations concurrentes à 499 (deux 201 et 501 comptes), création supplémentaire acceptée au-delà de 500 et liste complète (longueur et statistiques alignées), puis nettoyage |
-| Rôles système existants après migration Comptes joueurs Steam | ✅ ADMIN et MODERATOR `steam-accounts.view` + `steam-accounts.manage`, SUPPORT `steam-accounts.view`, DEVELOPER aucune permission comptes Steam ; rôles personnalisés view seule (lecture 200, écriture 403), manage seule (lecture 403, création/modification/suppression 200/201), sans permission (403) |
+| Vérification directe API Comptes joueurs Steam (48 contrôles, `scripts/audit-steam-accounts.mjs`) | ✅ 401 sans session (lecture, modification), OpenAPI sans POST ni DELETE, 400 sur scope invalide, recherche trop longue et paramètres répétés, comptes de test issus du dossier joueur ou de la connexion Steam avec identifiants dérivés, recherche par pseudo sans accents, SteamID32 et nom du dossier, filtres Actifs/Suspendus/Désactivés, tri actifs puis suspendus puis désactivés, modification statut/notes normalisée, audit `steam-account.updated` avec instantanés avant/après et SteamID32 seulement, modification identique et PATCH vide sans nouvel audit, notes effacées (`null`), 7 modifications invalides 400 (pseudo, SteamID64, statut, notes, champ supplémentaire), 404 sur compte inexistant, création et suppression manuelles refusées (404) sans effet en base, dossier joueur exposant le compte Steam sans notes internes, statut Suspendu reflété sur le dossier, masquage sans `steam-accounts.view`, rôles personnalisés view seule (lecture 200, modification 403), manage seule (lecture 403, modification 200) et sans permission (403), puis nettoyage |
+| Rôles système existants après migration Comptes joueurs Steam | ✅ ADMIN et MODERATOR `steam-accounts.view` + `steam-accounts.manage`, SUPPORT `steam-accounts.view`, DEVELOPER aucune permission comptes Steam ; rôles personnalisés view seule (lecture 200, modification 403), manage seule (lecture 403, modification 200), sans permission (403) |
 | UI dans un navigateur réel | ✅ espace joueur `/compte` (connexion Steam OpenID, statuts Suspendu/Désactivé, déconnexion), registre Comptes joueurs Steam et dossier joueur vérifiés dans Chrome réel ; build non déployé en production |
 | Déploiement production | ❌ non déployé (migrations, addon 0.2.2 et permissions s'appliqueront au déploiement) |
 

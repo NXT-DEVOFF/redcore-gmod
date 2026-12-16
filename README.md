@@ -36,7 +36,7 @@ REDCORE réunit dans un seul panneau l’administration du serveur, la modérati
 - **Anticheat** : 15 règles explicables, score de risque plafonné, triage humain et actions manuelles ; les actions automatiques sont désactivées par défaut.
 - **Communauté et RP** : portail public `/portal`, événements RP, sondages, base de connaissances, recrutements, planning staff, objectifs d’équipe et journal de bord.
 - **Économie et récompenses** : suivi des richesses et des transactions, primes en argent, objets et véhicules remis aux joueurs connectés.
-- **Espace joueur Steam** : registre staff des comptes Steam et espace personnel `/compte` authentifié par Steam OpenID 2.0.
+- **Espace joueur Steam** : registre des comptes Steam alimenté automatiquement par le dossier joueur ou la connexion Steam OpenID, et espace personnel `/compte` authentifié par Steam OpenID 2.0.
 - **Sécurité** : JWT courts et refresh rotatif, cookies `httpOnly`, 2FA TOTP, RBAC vérifié côté backend, audit horodaté de toutes les actions sensibles.
 - **Commercial** : offres et prix partagés, page `/pricing`, panneau de facturation, Checkout Stripe et webhook signé prêts à configurer.
 
@@ -59,11 +59,12 @@ Le portail public `/portal` expose l’état réel des serveurs de production, l
 
 ## Comptes joueurs Steam et espace joueur
 
-### Registre staff (`/modules/steam-accounts`)
+### Registre des comptes Steam (`/modules/steam-accounts`)
 
+- Alimentation automatique, sans création ni suppression manuelle par le staff : un compte est créé à partir du dossier joueur ingéré par l’agent (`Dossier joueur`) ou à la première connexion Steam OpenID (`Connexion Steam OpenID`). Le pseudo suit le dossier joueur.
 - SteamID64 validé (17 chiffres, compte individuel), SteamID32 et URL de profil dérivés sans appel à Steam.
-- Statut **Actif**, **Suspendu** ou **Désactivé**, notes internes, dernier accès `lastLoginAt`.
-- Recherche et filtres, création et modification réservées à `steam-accounts.manage`, audit complet.
+- Statut **Actif**, **Suspendu** ou **Désactivé**, notes internes, source du compte et dernier accès `lastLoginAt`.
+- Recherche et filtres ; consultation avec `steam-accounts.view`, modification du statut et des notes (seuls champs modifiables) avec `steam-accounts.manage`, audit complet.
 - Encart réciproque sur le dossier joueur (statut du compte et lien vers le registre filtré).
 - Un compte non actif ne peut pas accéder à l’espace joueur et une récompense lui est refusée.
 - Permissions : `steam-accounts.view` et `steam-accounts.manage`.
@@ -73,7 +74,7 @@ Le portail public `/portal` expose l’état réel des serveurs de production, l
 - Connexion **Steam OpenID 2.0** : état anti-CSRF signé lié à un cookie, vérification serveur `check_authentication`.
 - Session joueur séparée des sessions staff : cookie `rc_ps` `httpOnly`, `SameSite=Lax`, chemin `/api/player-auth`, jeton opaque haché SHA-256 en base.
 - Page en lecture seule : le joueur voit uniquement son compte, son dossier de jeu, ses sanctions et ses appels.
-- Premier accès : le compte est provisionné automatiquement dans `SteamAccount` (statut Actif, sans plafond de connexion) sans écraser le pseudo ni les notes du staff.
+- Premier accès : si le compte n’existe pas, il est provisionné automatiquement dans `SteamAccount` (statut Actif, source « Connexion Steam OpenID », sans plafond de connexion). Un compte déjà issu du dossier joueur est réutilisé : son pseudo est synchronisé avec le dossier et ses notes internes sont conservées.
 - **Suspendu** ou **Désactivé** : connexion bloquée (`account_suspended`, `account_disabled`) et sessions actives révoquées ; le statut est contrôlé à chaque requête.
 - Déconnexion avec révocation de la session, purge des sessions expirées depuis plus de 30 jours par la rétention.
 
@@ -89,8 +90,8 @@ Vérifié localement le 16 décembre 2026 :
 | Base de données | 58 modèles Prisma (59 tables avec `_prisma_migrations`), 27 migrations sur MariaDB |
 | Tests partagés | `npm test` : **26/26** |
 | Typecheck | `npm run typecheck` : **0 erreur** |
-| Audit modules | `scripts/audit-modules.mjs` : **480/480** contrôles API/export authentifiés |
-| Audit comptes Steam | `scripts/audit-steam-accounts.mjs` : **97/97** contrôles |
+| Audit modules | `scripts/audit-modules.mjs` : **472/472** contrôles API/export authentifiés |
+| Audit comptes Steam | `scripts/audit-steam-accounts.mjs` : **48/48** contrôles |
 | Audit espace joueur | `scripts/audit-player-auth.mjs` : **36/36** contrôles, stable sur 5 exécutions consécutives |
 | Export statique web | **68 pages** générées, dont `/portal`, `/compte` et `/modules/steam-accounts` |
 | Navigateur réel (Chrome) | **11/11** vérifications de `/compte` et **7/7** pour le lien dossier joueur ↔ registre |
@@ -235,7 +236,7 @@ Détails et limites : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Analytics et sauvegardes** : vérifiés sur les données locales ; leur intérêt réel dépend du volume de production. Une restauration restaure la configuration (métiers, modules, règles anticheat) et ne réinjecte pas les lignes de joueurs.
 - **Export CSV** : `GET /api/analytics/export.csv` est accessible avec la permission `analytics.view`.
 - **Couche commerciale** : offres et prix partagés, page `/pricing`, panneau de facturation, Checkout Stripe et webhook signé, pages CGU/confidentialité/mentions légales en brouillon. Stripe n’est pas configuré et l’activation automatique de l’offre après paiement n’est pas raccordée ; voir [docs/COMMERCIAL.md](docs/COMMERCIAL.md).
-- **Tests** : `npm test` couvre le catalogue partagé et la politique de mot de passe ; les audits `scripts/audit-modules.mjs` (480 contrôles), `scripts/audit-steam-accounts.mjs` (97 contrôles) et `scripts/audit-player-auth.mjs` (36 contrôles) vérifient l’API locale. La CI exécute les tests partagés, le typecheck et l’export statique ; elle n’exécute pas de parcours navigateur. Les vérifications Chrome réelles (espace joueur et lien dossier joueur ↔ registre) sont listées dans [docs/AUDIT-MODULES.md](docs/AUDIT-MODULES.md) ; `npm run e2e` couvre les parcours principaux en local.
+- **Tests** : `npm test` couvre le catalogue partagé et la politique de mot de passe ; les audits `scripts/audit-modules.mjs` (472 contrôles), `scripts/audit-steam-accounts.mjs` (48 contrôles) et `scripts/audit-player-auth.mjs` (36 contrôles) vérifient l’API locale. La CI exécute les tests partagés, le typecheck et l’export statique ; elle n’exécute pas de parcours navigateur. Les vérifications Chrome réelles (espace joueur et lien dossier joueur ↔ registre) sont listées dans [docs/AUDIT-MODULES.md](docs/AUDIT-MODULES.md) ; `npm run e2e` couvre les parcours principaux en local.
 
 ---
 

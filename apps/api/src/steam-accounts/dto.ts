@@ -1,8 +1,6 @@
 import { Transform, type TransformFnParams } from 'class-transformer';
-import { IsIn, IsString, Length, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { IsIn, IsString, MaxLength, ValidateIf } from 'class-validator';
 import {
-  STEAM_ACCOUNT_NAME_MAX,
-  STEAM_ACCOUNT_NAME_MIN,
   STEAM_ACCOUNT_NOTES_MAX,
   STEAM_ACCOUNT_STATUS_KEYS,
   type SteamAccountStatus,
@@ -24,31 +22,12 @@ function rawUpperTrimmedField(context: TransformFnParams): unknown {
   return typeof raw === 'string' ? raw.trim().toUpperCase() : raw;
 }
 
-export class CreateSteamAccountDto {
-  @Transform(rawTrimmedField)
-  @IsString()
-  @Matches(/^\d{17}$/, { message: 'Le SteamID64 doit contenir exactement 17 chiffres.' })
-  steamId!: string;
-
-  @Transform(rawTrimmedField)
-  @IsString()
-  @Length(STEAM_ACCOUNT_NAME_MIN, STEAM_ACCOUNT_NAME_MAX)
-  displayName!: string;
-
-  @ValidateIf((_object, value) => value !== undefined && value !== null)
-  @Transform(rawTrimmedField)
-  @IsString()
-  @MaxLength(STEAM_ACCOUNT_NOTES_MAX)
-  notes?: string | null;
-}
-
+/**
+ * Le staff gere uniquement le statut et les notes internes : le SteamID64, le
+ * pseudo et la date de derniere connexion proviennent du dossier joueur ou de
+ * la connexion Steam OpenID.
+ */
 export class UpdateSteamAccountDto {
-  @ValidateIf((_object, value) => value !== undefined)
-  @Transform(rawTrimmedField)
-  @IsString()
-  @Length(STEAM_ACCOUNT_NAME_MIN, STEAM_ACCOUNT_NAME_MAX)
-  displayName?: string;
-
   @ValidateIf((_object, value) => value !== undefined && value !== null)
   @Transform(rawTrimmedField)
   @IsString()

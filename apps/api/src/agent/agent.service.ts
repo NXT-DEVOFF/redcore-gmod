@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { OperationsService } from '../operations/operations.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { SteamAccountsService } from '../steam-accounts/steam-accounts.service';
 import type {
   AgentAddonsDto,
   AgentCommandResultDto,
@@ -29,6 +30,7 @@ export class AgentService {
     private readonly notifications: NotificationsService,
     private readonly operations: OperationsService,
     private readonly automations: AutomationsService,
+    private readonly steamAccounts: SteamAccountsService,
   ) {}
 
   // -------------------------------------------------------------- heartbeat
@@ -188,6 +190,15 @@ export class AgentService {
           data: { playerId, serverId: agent.id },
         });
       }
+    }
+
+    // Les comptes joueurs Steam naissent aussi du dossier joueur : creation des
+    // comptes manquants et synchronisation du pseudo, sans toucher au statut ni
+    // aux notes internes geres par le staff.
+    try {
+      await this.steamAccounts.syncFromPlayerDossiers(players);
+    } catch (error) {
+      this.logger.warn(`Synchronisation des comptes Steam impossible : ${String(error)}`);
     }
 
     for (const session of openSessions) {

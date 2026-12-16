@@ -2,14 +2,11 @@
 
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Gamepad2, Loader2, Plus, RefreshCw, Search, ShieldAlert } from 'lucide-react';
+import { Gamepad2, Loader2, RefreshCw, Search, ShieldAlert } from 'lucide-react';
 import {
-  STEAM_ACCOUNT_NAME_MAX,
-  STEAM_ACCOUNT_NAME_MIN,
   STEAM_ACCOUNT_NOTES_MAX,
   STEAM_ACCOUNT_QUERY_MAX,
   STEAM_ACCOUNT_STATUSES,
-  parseSteamAccountId,
   type SteamAccountScope,
   type SteamAccountsView,
   type SteamAccountView,
@@ -32,7 +29,6 @@ import {
 } from '@/components/ui';
 import { SteamAccountCard } from './steam-account-card';
 import {
-  EMPTY_STEAM_ACCOUNT_FORM,
   SteamAccountFormModal,
   steamAccountToForm,
   type SteamAccountFormState,
@@ -58,12 +54,9 @@ function SteamAccountsContent(): React.ReactElement {
   const [debouncedQuery, setDebouncedQuery] = React.useState(urlQuery);
   const [scope, setScope] = React.useState<SteamAccountScope>('all');
   const [visibleCount, setVisibleCount] = React.useState(PAGE_STEP);
-  const [modalOpen, setModalOpen] = React.useState(false);
-  const [editingId, setEditingId] = React.useState<string | null>(null);
-  const [editingBaseline, setEditingBaseline] = React.useState<SteamAccountView | null>(null);
-  const [form, setForm] = React.useState<SteamAccountFormState>(EMPTY_STEAM_ACCOUNT_FORM);
+  const [editingAccount, setEditingAccount] = React.useState<SteamAccountView | null>(null);
+  const [form, setForm] = React.useState<SteamAccountFormState>({ notes: '', status: 'ACTIVE' });
   const [saving, setSaving] = React.useState(false);
-  const [busyId, setBusyId] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query), 250);
@@ -140,24 +133,13 @@ function SteamAccountsContent(): React.ReactElement {
   const visibleAccounts = accounts.slice(0, visibleCount);
   const filtersActive = Boolean(debouncedQuery.trim()) || scope !== 'all';
 
-  const startCreate = () => {
-    setEditingId(null);
-    setEditingBaseline(null);
-    setForm(EMPTY_STEAM_ACCOUNT_FORM);
-    setModalOpen(true);
-  };
-
   const startEdit = (account: SteamAccountView) => {
-    setEditingId(account.id);
-    setEditingBaseline(account);
+    setEditingAccount(account);
     setForm(steamAccountToForm(account));
-    setModalOpen(true);
   };
 
   const closeModal = () => {
-    setModalOpen(false);
-    setEditingId(null);
-    setEditingBaseline(null);
+    setEditingAccount(null);
   };
 
   // Fermeture utilisateur bloquée pendant l'enregistrement ; la fermeture après
@@ -167,51 +149,33 @@ function SteamAccountsContent(): React.ReactElement {
     closeModal();
   };
 
-  const trimmedSteamId = form.steamId.trim();
-  const parsedSteamId = parseSteamAccountId(trimmedSteamId);
-  const trimmedDisplayName = form.displayName.trim();
   const trimmedNotes = form.notes.trim();
   const statusValid = STEAM_ACCOUNT_STATUSES.includes(form.status);
-  const steamIdValid = editingId !== null ? true : parsedSteamId !== null;
-
   const canSubmit =
     canManage &&
-    steamIdValid &&
-    trimmedDisplayName.length >= STEAM_ACCOUNT_NAME_MIN &&
-    trimmedDisplayName.length <= STEAM_ACCOUNT_NAME_MAX &&
+    editingAccount !== null &&
     trimmedNotes.length <= STEAM_ACCOUNT_NOTES_MAX &&
     statusValid;
 
   const submitAccount = async () => {
-    if (!canManage || !canSubmit || saving) return;
+    if (!canManage || !canSubmit || !editingAccount || saving) return;
     setSaving(true);
     let saved = false;
     try {
-      let payload: Record<string, unknown>;
-      if (editingId && editingBaseline) {
-        payload = {};
-        if (trimmedDisplayName !== editingBaseline.displayName) payload.displayName = trimmedDisplayName;
-        const nextNotes = trimmedNotes || null;
-        if (nextNotes !== editingBaseline.notes) payload.notes = nextNotes;
-        if (form.status !== editingBaseline.status) payload.status = form.status;
-        if (Object.keys(payload).length === 0) {
-          toast.info('Aucune modification');
-          closeModal();
-          return;
-        }
-      } else {
-        if (!parsedSteamId) return;
-        payload = {
-          steamId: parsedSteamId.steamId,
-          displayName: trimmedDisplayName,
-          notes: trimmedNotes || null,
-        };
+      const payload: Record<string, unknown> = {};
+      if (form.status !== editingAccount.status) payload.status = form.status;
+      const nextNotes = trimmedNotes || null;
+      if (nextNotes !== editingAccount.notes) payload.notes = nextNotes;
+      if (Object.keys(payload).length === 0) {
+        toast.info('Aucune modification');
+        closeModal();
+        return;
       }
-      await api(editingId ? `/steam-accounts/${editingId}` : '/steam-accounts', {
-        method: editingId ? 'PATCH' : 'POST',
+      await api(`/steam-accounts/${editingAccount.id}`, {
+        method: 'PATCH',
         body: JSON.stringify(payload),
       });
-      toast.success(editingId ? 'Compte Steam mis à jour' : 'Compte Steam créé');
+      toast.success('Compte Steam mis à jour');
       saved = true;
       closeModal();
     } catch (caught) {
@@ -220,27 +184,6 @@ function SteamAccountsContent(): React.ReactElement {
       setSaving(false);
     }
     if (saved) await data.reload(true);
-  };
-
-  const removeAccount = async (account: SteamAccountView) => {
-    if (!canManage || busyId !== null) return;
-    if (
-      !window.confirm(
-        `Supprimer le compte Steam « ${account.displayName} » ? Le dossier joueur et les sanctions ne sont pas supprimés.`,
-      )
-    ) {
-      return;
-    }
-    setBusyId(account.id);
-    try {
-      await api(`/steam-accounts/${account.id}`, { method: 'DELETE' });
-      toast.success('Compte Steam supprimé');
-      await data.reload(true);
-    } catch (caught) {
-      toast.error('Suppression impossible', errorMessage(caught));
-    } finally {
-      setBusyId(null);
-    }
   };
 
   const scopeCount = (value: SteamAccountScope): number => {
@@ -260,35 +203,30 @@ function SteamAccountsContent(): React.ReactElement {
             <Gamepad2 className="h-5 w-5 text-accent-bright" /> Comptes joueurs Steam
           </h1>
           <p className="mt-0.5 text-[12px] text-faint">
-            Registre staff des comptes Steam : identifiants validés, statut administratif, notes, dernière connexion au portail et lien vers le dossier joueur suivi par les agents.
+            Comptes Steam alimentés par les dossiers joueurs et la connexion Steam OpenID : statut administratif, notes internes, dernière connexion au portail et lien vers le dossier joueur suivi par les agents.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="ghost" loading={data.loading} onClick={() => void data.reload(false)}>
             {!data.loading ? <RefreshCw className="h-3.5 w-3.5" /> : null} Actualiser
           </Button>
-          {canManage ? (
-            <Button size="sm" variant="primary" onClick={startCreate}>
-              <Plus className="h-3.5 w-3.5" /> Nouveau compte
-            </Button>
-          ) : null}
         </div>
       </div>
 
       {data.error ? <InlineNotice tone="danger">{data.error}</InlineNotice> : null}
 
-      <InlineNotice tone="info" title="Registre relié à l’espace joueur Steam OpenID">
-        Le SteamID32 et l’URL de profil sont dérivés du SteamID64. La connexion à l’espace joueur utilise
-        Steam OpenID (vérification côté serveur) : un compte Actif peut se connecter, un compte Suspendu ou
-        Désactivé est bloqué et ses sessions joueur actives sont révoquées. Le statut ne bloque pas la
-        connexion au serveur de jeu ; une sanction en jeu reste nécessaire pour une action sur un joueur.
-        Chaque création, modification ou suppression est auditée.
+      <InlineNotice tone="info" title="Comptes créés par le dossier joueur ou la connexion Steam OpenID">
+        Un compte apparaît automatiquement dès qu’un joueur est suivi par un agent ou se connecte pour la
+        première fois à l’espace joueur (vérification Steam OpenID côté serveur). Le staff gère uniquement le
+        statut et les notes internes : un compte Actif peut se connecter, un compte Suspendu ou Désactivé est
+        bloqué et ses sessions joueur actives sont révoquées. Le statut ne bloque pas la connexion au serveur
+        de jeu ; une sanction en jeu reste nécessaire pour une action sur un joueur. Chaque modification est auditée.
       </InlineNotice>
 
       {!canManage ? (
         <InlineNotice tone="info">
-          Consultation uniquement : la permission steam-accounts.manage est requise pour créer, modifier ou supprimer
-          un compte Steam.
+          Consultation uniquement : la permission steam-accounts.manage est requise pour modifier le statut ou les
+          notes d’un compte Steam.
         </InlineNotice>
       ) : null}
 
@@ -383,9 +321,7 @@ function SteamAccountsContent(): React.ReactElement {
                   description={
                     filtersActive
                       ? 'Aucun compte Steam ne correspond à ces filtres.'
-                      : canManage
-                        ? 'Ajoutez le premier compte joueur Steam pour tenir le registre.'
-                        : 'Aucun compte joueur Steam n’a encore été enregistré.'
+                      : 'Aucun compte joueur Steam n’a encore été enregistré : les comptes apparaissent automatiquement dès qu’un joueur est suivi par un agent ou se connecte à l’espace joueur avec Steam OpenID.'
                   }
                 />
               ) : (
@@ -396,9 +332,7 @@ function SteamAccountsContent(): React.ReactElement {
                         key={account.id}
                         account={account}
                         canManage={canManage}
-                        busy={busyId !== null}
                         onEdit={() => startEdit(account)}
-                        onDelete={() => void removeAccount(account)}
                       />
                     ))}
                   </div>
@@ -421,8 +355,8 @@ function SteamAccountsContent(): React.ReactElement {
       )}
 
       <SteamAccountFormModal
-        open={modalOpen}
-        editing={editingId !== null}
+        open={editingAccount !== null}
+        account={editingAccount}
         form={form}
         saving={saving}
         canSubmit={canSubmit}

@@ -244,6 +244,7 @@ const sid32Existing = BigInt(offset + 1).toString();
 const sid32Concurrent = BigInt(offset + 3).toString();
 
 let playerId = null;
+let existingPlayerId = null;
 let sanctionActiveId = null;
 let sanctionRevokedId = null;
 let sanctionForeignId = null;
@@ -470,7 +471,7 @@ try {
   const [cookieSessionId, cookieSecret] = rawPlayerCookie.split('.');
   const cookieSession = provisioned?.authSessions.find((session) => session.id === cookieSessionId);
   check(
-    'compte inconnu provisionné dans le registre staff au statut Actif',
+    'compte inconnu provisionné automatiquement au statut Actif',
     Boolean(provisioned) &&
       provisioned?.status === 'ACTIVE' &&
       provisioned?.displayName === playerName &&
@@ -529,7 +530,7 @@ try {
       space.appeals.find((item) => item.id === appealAcceptedId)?.reviewNote === 'Audit réponse équipe',
   );
 
-  // --- 5. Lien avec le registre staff et non-divulgation ---
+  // --- 5. Lien avec les comptes Steam et non-divulgation ---
   const ownerLogin = await owner.req('/auth/login', {
     method: 'POST',
     body: { email: process.env.OWNER_EMAIL, password: process.env.OWNER_PASSWORD },
@@ -750,38 +751,46 @@ try {
     padSteamIds = [];
   }
 
-  // --- 8. Compte existant créé par le staff : pseudo/notes conservés ---
+  // --- 8. Compte issu du dossier joueur : pseudo synchronisé, statut et notes conservés ---
   const existingName = `Audit Existant ${stamp}`;
+  const existingOldName = `Ancien Pseudo ${stamp}`;
   const existingNote = 'Note existante audit';
-  const created = await owner.req('/steam-accounts', {
-    method: 'POST',
-    body: { steamId: sidExisting, displayName: existingName, notes: existingNote },
+  const existingPlayer = await prisma.player.create({
+    data: { steamId: sidExisting, steamId32: sid32Existing, name: existingName },
   });
-  const existingId = created.data?.account?.id;
-  if (existingId) createdAccountIds.add(existingId);
-  const existingAccountBefore = existingId
-    ? await prisma.steamAccount.findUnique({ where: { id: existingId } })
-    : null;
+  existingPlayerId = existingPlayer.id;
+  const created = await prisma.steamAccount.create({
+    data: {
+      steamId: sidExisting,
+      steamId32: sid32Existing,
+      displayName: existingOldName,
+      status: 'ACTIVE',
+      notes: existingNote,
+      createdByLabel: 'Dossier joueur',
+    },
+  });
+  const existingId = created.id;
+  createdAccountIds.add(existingId);
+  const existingAccountBefore = created;
   const existingClient = makeClient();
   const existingFlow = await completeProviderFlow(existingClient, sidExisting);
-  const existingAccountAfter = existingId
-    ? await prisma.steamAccount.findUnique({
-        where: { id: existingId },
-        include: { authSessions: true },
-      })
-    : null;
+  const existingAccountAfter = await prisma.steamAccount.findUnique({
+    where: { id: existingId },
+    include: { authSessions: true },
+  });
   check(
-    'connexion d’un compte existant : même compte, pseudo et notes du staff conservés',
-    created.status === 201 &&
-      existingFlow.callback?.status === 302 &&
+    'connexion d’un compte issu du dossier joueur : même compte, pseudo synchronisé et notes conservées',
+    existingFlow.callback?.status === 302 &&
       existingFlow.callback?.location === `${ORIGIN}/compte` &&
       existingAccountAfter?.id === existingAccountBefore?.id &&
       existingAccountAfter?.displayName === existingName &&
       existingAccountAfter?.notes === existingNote &&
+      existingAccountAfter?.status === 'ACTIVE' &&
+      existingAccountAfter?.createdByLabel === 'Dossier joueur' &&
       existingAccountAfter?.lastLoginAt instanceof Date &&
       existingAccountAfter.lastLoginAt.getTime() > (existingAccountBefore?.updatedAt?.getTime() ?? 0) - 1000 &&
       existingAccountAfter?.authSessions.filter((session) => !session.revokedAt).length === 1,
-    `HTTP ${created.status}/${existingFlow.callback?.status}`,
+    `HTTP ${existingFlow.callback?.status ?? '-'} ${existingFlow.callback?.location ?? ''}`,
   );
 
   // --- 9. Blocage Suspendu / Désactivé et révocation immédiate ---
@@ -969,6 +978,7 @@ try {
       await prisma.steamAccount.deleteMany({ where: { id: { in: [...createdAccountIds] } } });
     }
     if (playerId) await prisma.player.deleteMany({ where: { id: playerId } });
+    if (existingPlayerId) await prisma.player.deleteMany({ where: { id: existingPlayerId } });
   } catch {
     // nettoyage best effort
   }

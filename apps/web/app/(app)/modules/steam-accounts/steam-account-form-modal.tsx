@@ -2,11 +2,8 @@
 
 import * as React from 'react';
 import {
-  STEAM_ACCOUNT_NAME_MAX,
-  STEAM_ACCOUNT_NAME_MIN,
   STEAM_ACCOUNT_NOTES_MAX,
   STEAM_ACCOUNT_STATUSES,
-  parseSteamAccountId,
   steamAccountStatusLabel,
   type SteamAccountStatus,
   type SteamAccountView,
@@ -22,23 +19,12 @@ import {
 } from '@/components/ui';
 
 export interface SteamAccountFormState {
-  steamId: string;
-  displayName: string;
   notes: string;
   status: SteamAccountStatus;
 }
 
-export const EMPTY_STEAM_ACCOUNT_FORM: SteamAccountFormState = {
-  steamId: '',
-  displayName: '',
-  notes: '',
-  status: 'ACTIVE',
-};
-
 export function steamAccountToForm(account: SteamAccountView): SteamAccountFormState {
   return {
-    steamId: account.steamId,
-    displayName: account.displayName,
     notes: account.notes ?? '',
     status: account.status,
   };
@@ -46,7 +32,7 @@ export function steamAccountToForm(account: SteamAccountView): SteamAccountFormS
 
 export function SteamAccountFormModal({
   open,
-  editing,
+  account,
   form,
   saving,
   canSubmit,
@@ -55,7 +41,7 @@ export function SteamAccountFormModal({
   onSubmit,
 }: {
   open: boolean;
-  editing: boolean;
+  account: SteamAccountView | null;
   form: SteamAccountFormState;
   saving: boolean;
   canSubmit: boolean;
@@ -63,22 +49,14 @@ export function SteamAccountFormModal({
   onClose: () => void;
   onSubmit: () => void;
 }): React.ReactElement {
-  const parsed = parseSteamAccountId(form.steamId);
   const trimmedNotes = form.notes.trim();
-  const steamIdInvalid = form.steamId.trim().length > 0 && !parsed;
-
-  const steamIdHint = editing
-    ? `SteamID32 ${parsed?.steamId32 ?? '—'} · identité immuable : supprimez et recréez le compte pour corriger le SteamID64.`
-    : parsed
-      ? `SteamID32 dérivé : ${parsed.steamId32} · profil : ${parsed.profileUrl}`
-      : '17 chiffres, compte Steam individuel (plage 76561197960265728 à 76561202255233023).';
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={editing ? 'Modifier le compte Steam' : 'Nouveau compte joueur Steam'}
-      description="Registre staff des comptes Steam, relié aux connexions Steam OpenID ; chaque création, modification ou suppression est auditée."
+      title="Modifier le compte Steam"
+      description="Le statut et les notes internes sont gérés par le staff ; le SteamID64 et le pseudo proviennent du dossier joueur ou de la connexion Steam OpenID. Chaque modification est auditée."
       closeDisabled={saving}
       footer={
         <>
@@ -86,49 +64,33 @@ export function SteamAccountFormModal({
             Annuler
           </Button>
           <Button size="sm" variant="primary" loading={saving} disabled={!canSubmit} onClick={onSubmit}>
-            {editing ? 'Enregistrer' : 'Créer le compte'}
+            Enregistrer
           </Button>
         </>
       }
     >
-      <div className="space-y-3">
-        <Field
-          label="SteamID64"
-          required
-          error={steamIdInvalid ? 'SteamID64 invalide : 17 chiffres et compte Steam individuel attendu.' : null}
-          hint={steamIdHint}
-        >
-          <Input
-            value={form.steamId}
-            disabled={editing}
-            inputMode="numeric"
-            autoComplete="off"
-            maxLength={17}
-            onChange={(event) => onChange({ ...form, steamId: event.target.value })}
-            placeholder="76561198000000001"
-            className="font-mono"
-          />
-        </Field>
-        <Field
-          label="Pseudo Steam"
-          required
-          hint={`${STEAM_ACCOUNT_NAME_MIN} à ${STEAM_ACCOUNT_NAME_MAX} caractères ; ce pseudo est propre au registre et ne remplace pas le pseudo en jeu.`}
-        >
-          <Input
-            value={form.displayName}
-            maxLength={STEAM_ACCOUNT_NAME_MAX}
-            onChange={(event) => onChange({ ...form, displayName: event.target.value })}
-            placeholder="Pseudo du joueur"
-          />
-        </Field>
-        {editing ? (
+      {account ? (
+        <div className="space-y-3">
+          <Field
+            label="SteamID64"
+            hint={`SteamID32 ${account.steamId32} · identité non modifiable, issue du dossier joueur ou de la connexion Steam OpenID.`}
+          >
+            <Input value={account.steamId} disabled readOnly className="font-mono" />
+          </Field>
+          <Field
+            label="Pseudo"
+            hint="Pseudo suivi depuis le dossier joueur ou la connexion Steam OpenID."
+          >
+            <Input value={account.displayName} disabled readOnly />
+          </Field>
           <Field
             label="Statut"
             required
-            hint="Actif autorise la connexion à l’espace joueur Steam OpenID. Suspendu ou Désactivé la bloque et révoque les sessions joueur actives, sans bloquer automatiquement le serveur de jeu."
+            hint="Actif autorise la connexion à l’espace joueur Steam OpenID et les récompenses. Suspendu ou Désactivé bloque l’espace joueur et révoque les sessions actives, sans bloquer automatiquement le serveur de jeu."
           >
             <Select
               value={form.status}
+              disabled={saving}
               onChange={(event) => onChange({ ...form, status: event.target.value as SteamAccountStatus })}
             >
               {STEAM_ACCOUNT_STATUSES.map((status) => (
@@ -138,29 +100,26 @@ export function SteamAccountFormModal({
               ))}
             </Select>
           </Field>
-        ) : (
-          <Field label="Statut initial" hint="Un nouveau compte démarre au statut Actif.">
-            <Input value="Actif" disabled readOnly />
+          <InlineNotice tone="info">
+            Le statut s’applique à la connexion Steam OpenID et à chaque requête de l’espace joueur ;
+            une récompense est refusée pour un compte non actif. Les statuts ne bloquent pas la connexion
+            au serveur de jeu.
+          </InlineNotice>
+          <Field
+            label="Notes internes"
+            hint={`Facultatives, ${trimmedNotes.length}/${STEAM_ACCOUNT_NOTES_MAX} caractères.`}
+          >
+            <Textarea
+              value={form.notes}
+              maxLength={STEAM_ACCOUNT_NOTES_MAX}
+              disabled={saving}
+              className="min-h-24"
+              onChange={(event) => onChange({ ...form, notes: event.target.value })}
+              placeholder="Contexte, échanges avec le joueur, vérification effectuée…"
+            />
           </Field>
-        )}
-        <InlineNotice tone="info">
-          Le SteamID32 et l’URL du profil sont calculés depuis le SteamID64. La connexion à l’espace joueur
-          passe par Steam OpenID et vérifie le statut : Actif autorise l’accès, Suspendu ou Désactivé le bloque.
-          Les statuts ne bloquent pas la connexion au serveur de jeu.
-        </InlineNotice>
-        <Field
-          label="Notes internes"
-          hint={`Facultatives, ${trimmedNotes.length}/${STEAM_ACCOUNT_NOTES_MAX} caractères.`}
-        >
-          <Textarea
-            value={form.notes}
-            maxLength={STEAM_ACCOUNT_NOTES_MAX}
-            className="min-h-24"
-            onChange={(event) => onChange({ ...form, notes: event.target.value })}
-            placeholder="Contexte, échanges avec le joueur, vérification effectuée…"
-          />
-        </Field>
-      </div>
+        </div>
+      ) : null}
     </Modal>
   );
 }

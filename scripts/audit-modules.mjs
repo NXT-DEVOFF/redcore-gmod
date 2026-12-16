@@ -1,15 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config as loadEnv } from 'dotenv';
+import { PrismaClient } from '@prisma/client';
 import { REDCORE_MODULES } from '../packages/shared/dist/index.js';
 
 loadEnv({ path: path.resolve(process.cwd(), '.env'), quiet: true });
 
+const prisma = new PrismaClient();
 const API = 'http://127.0.0.1:4000/api';
 const ORIGIN = process.env.APP_ORIGIN || 'http://localhost:3000';
 const stamp = Date.now().toString(36);
 const results = [];
 let cookies = '';
+const steamIdsForCleanup = new Set();
 
 function cookieHeader() {
   return cookies;
@@ -257,6 +260,9 @@ async function main() {
     const steamBase = 76561197960265728n;
     const steamNumeric = steamBase + BigInt(3_000_000_000 + (Date.now() % 900_000_000));
     const steamIdValue = steamNumeric.toString();
+    steamIdsForCleanup.add(steamIdValue);
+    steamIdsForCleanup.add('76561198000000001');
+    steamIdsForCleanup.add('76561198000000002');
     const steamId32Value = (steamNumeric - steamBase).toString();
     await check('portal', 'serveur TEST absent du portail public', async () => {
       const r = await fetch(`${API}/portal`);
@@ -2558,22 +2564,32 @@ async function main() {
     }
 
     const steamName = `Audit Steam ${stamp}`;
-    const steamNameUpdated = `${steamName} maj`;
-    const steamNotes = 'Note interne audit Steam';
+    const steamRenamed = `Audit Steam Renommé ${stamp}`;
     const steamNotesUpdated = 'Note audit Steam modifiee';
     await check('steam-accounts', 'lecture comptes steam refusee sans session', async () => {
       const r = await fetch(`${API}/steam-accounts`);
       return { status: r.status === 401 ? 200 : 500, text: `HTTP ${r.status}` };
     });
-    await check('steam-accounts', 'ecriture comptes steam refusee sans session', async () => {
-      const r = await fetch(`${API}/steam-accounts`, {
-        method: 'POST',
+    await check('steam-accounts', 'modification comptes steam refusee sans session', async () => {
+      const r = await fetch(`${API}/steam-accounts/inexistant`, {
+        method: 'PATCH',
         headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ steamId: steamIdValue, displayName: 'Sans session' }),
+        body: JSON.stringify({ status: 'DISABLED' }),
       });
       return { status: r.status === 401 ? 200 : 500, text: `HTTP ${r.status}` };
     });
     await check('steam-accounts', 'filtre scope invalide refuse', () => request('/steam-accounts?scope=inconnu'), [400]);
+    await check('steam-accounts', 'creation manuelle refusee (route absente)', () =>
+      request('/steam-accounts', {
+        method: 'POST',
+        body: { steamId: steamIdValue, displayName: steamName },
+      }),
+      [404],
+    );
+    await check('steam-accounts', 'suppression manuelle refusee (route absente)', () =>
+      request('/steam-accounts/inexistant', { method: 'DELETE' }),
+      [404],
+    );
     await check('steam-accounts', 'espace joueur protege sans session', async () => {
       const r = await fetch(`${API}/player-auth/me`);
       return { status: r.status === 401 ? 200 : 500, text: `HTTP ${r.status}` };
@@ -2602,86 +2618,38 @@ async function main() {
         stateCookie;
       return { status: ok ? 200 : 500, text: `HTTP ${r.status}` };
     });
-    await check('steam-accounts', 'steamid hors plage refuse', () =>
-      request('/steam-accounts', {
-        method: 'POST',
-        body: { steamId: '76561197960265727', displayName: 'Audit Steam Hors Plage' },
-      }),
-      [400],
-    );
-    await check('steam-accounts', 'creation pseudo court refuse', () =>
-      request('/steam-accounts', {
-        method: 'POST',
-        body: { steamId: steamIdValue, displayName: 'ab' },
-      }),
-      [400],
-    );
-    await check('steam-accounts', 'creation statut fourni refuse', () =>
-      request('/steam-accounts', {
-        method: 'POST',
-        body: { steamId: steamIdValue, displayName: steamName, status: 'SUSPENDED' },
-      }),
-      [400],
-    );
-    await check('steam-accounts', 'creation champ supplementaire refuse', () =>
-      request('/steam-accounts', {
-        method: 'POST',
-        body: { steamId: steamIdValue, displayName: steamName, extra: true },
-      }),
-      [400],
-    );
-    const steamCreate = await check('steam-accounts', 'creation compte steam', () =>
-      request('/steam-accounts', {
-        method: 'POST',
-        body: { steamId: ` ${steamIdValue} `, displayName: ` ${steamName} `, notes: ` ${steamNotes} ` },
-      }),
-      [201],
-    );
-    const steamAccountId = steamCreate?.data?.account?.id;
+    await check('steam-accounts', 'OpenAPI limite les comptes steam a lecture et statut/notes', async () => {
+      const r = await fetch(`${API}/openapi.json`).then((response) => response.json()).catch(() => null);
+      const collection = r?.paths?.['/api/steam-accounts'];
+      const item = r?.paths?.['/api/steam-accounts/{id}'];
+      const ok = Boolean(collection?.get) && !collection?.post && Boolean(item?.patch) && !item?.delete;
+      return { status: ok ? 200 : 500, text: ok ? 'routes conformes' : 'routes non conformes' };
+    });
+    const steamLookup = await check('steam-accounts', 'compte issu du dossier joueur present avec identifiants derives', async () => {
+      const r = await request(`/steam-accounts?q=${steamIdValue}`);
+      const account = (r.data?.accounts ?? []).find((item) => item.steamId === steamIdValue);
+      const ok =
+        r.status === 200 &&
+        account?.steamId32 === steamId32Value &&
+        account?.profileUrl === `https://steamcommunity.com/profiles/${steamIdValue}` &&
+        account?.displayName === 'Audit Steam Player' &&
+        account?.status === 'ACTIVE' &&
+        account?.statusLabel === 'Actif' &&
+        account?.notes === null &&
+        account?.createdByLabel === 'Dossier joueur' &&
+        account?.linkedPlayer?.name === 'Audit Steam Player' &&
+        account?.lastLoginAt === null &&
+        (r.data?.stats?.total ?? 0) >= 1 &&
+        (r.data?.stats?.active ?? 0) >= 1 &&
+        (r.data?.stats?.linked ?? 0) >= 1;
+      return { ...r, status: ok ? 200 : 500, text: ok ? 'compte conforme' : JSON.stringify(account ?? null) };
+    });
+    const steamAccountId = (steamLookup?.data?.accounts ?? []).find((item) => item.steamId === steamIdValue)?.id;
     if (steamAccountId) {
-      await check('steam-accounts', 'creation compte steam auditee', async () => {
-        const r = await request('/audit?action=steam-account.created&limit=10');
-        const entry = (r.data?.entries ?? []).find((item) => item.targetId === steamAccountId);
-        const ok =
-          r.status === 200 &&
-          entry?.metadata?.displayName === steamName &&
-          entry?.metadata?.status === 'ACTIVE' &&
-          entry?.metadata?.steamId32 === steamId32Value &&
-          entry?.metadata?.notes === steamNotes &&
-          entry?.metadata?.steamId === undefined;
-        return { ...r, status: ok ? 200 : 500, text: ok ? 'audit present' : 'audit absent' };
-      });
-      await check('steam-accounts', 'compte steam present avec identifiants derives et dossier lie', async () => {
-        const r = await request(`/steam-accounts?scope=active&q=${encodeURIComponent(steamName)}`);
-        const account = (r.data?.accounts ?? []).find((item) => item.id === steamAccountId);
-        const ok =
-          r.status === 200 &&
-          account?.steamId === steamIdValue &&
-          account?.steamId32 === steamId32Value &&
-          account?.profileUrl === `https://steamcommunity.com/profiles/${steamIdValue}` &&
-          account?.displayName === steamName &&
-          account?.status === 'ACTIVE' &&
-          account?.statusLabel === 'Actif' &&
-          account?.notes === steamNotes &&
-          account?.linkedPlayer?.name === 'Audit Steam Player' &&
-          (account?.lastLoginAt === null || typeof account?.lastLoginAt === 'string') &&
-          typeof account?.createdByLabel === 'string' &&
-          (r.data?.stats?.total ?? 0) >= 1 &&
-          (r.data?.stats?.active ?? 0) >= 1 &&
-          (r.data?.stats?.linked ?? 0) >= 1;
-        return { ...r, status: ok ? 200 : 500, text: ok ? 'compte conforme' : JSON.stringify(account ?? null) };
-      });
-      await check('steam-accounts', 'doublon steamid refuse', () =>
-        request('/steam-accounts', {
-          method: 'POST',
-          body: { steamId: steamIdValue, displayName: 'Audit Steam Doublon' },
-        }),
-        [409],
-      );
-      await check('steam-accounts', 'modification compte steam et audit avant/apres', async () => {
+      await check('steam-accounts', 'modification statut et notes avec audit avant/apres', async () => {
         const updated = await request(`/steam-accounts/${steamAccountId}`, {
           method: 'PATCH',
-          body: { displayName: steamNameUpdated, status: 'SUSPENDED', notes: ` ${steamNotesUpdated} ` },
+          body: { status: 'suspended', notes: ` ${steamNotesUpdated} ` },
         });
         const audit = await request('/audit?action=steam-account.updated&limit=10');
         const entry = (audit.data?.entries ?? []).find((item) => item.targetId === steamAccountId);
@@ -2689,19 +2657,18 @@ async function main() {
         const changed = Array.isArray(entry?.metadata?.changedFields) ? entry.metadata.changedFields : [];
         const ok =
           updated.status === 200 &&
-          account?.displayName === steamNameUpdated &&
+          account?.displayName === 'Audit Steam Player' &&
           account?.status === 'SUSPENDED' &&
           account?.statusLabel === 'Suspendu' &&
           account?.notes === steamNotesUpdated &&
-          ['displayName', 'notes', 'status'].every((field) => changed.includes(field)) &&
-          entry.metadata.before?.displayName === steamName &&
+          ['notes', 'status'].every((field) => changed.includes(field)) &&
           entry.metadata.before?.status === 'ACTIVE' &&
-          entry.metadata.before?.notes === steamNotes &&
-          entry.metadata.after?.displayName === steamNameUpdated &&
+          entry.metadata.before?.notes === null &&
           entry.metadata.after?.status === 'SUSPENDED' &&
           entry.metadata.after?.notes === steamNotesUpdated &&
           entry.metadata.steamId32 === steamId32Value &&
-          entry.metadata.steamId === undefined;
+          entry.metadata.steamId === undefined &&
+          !JSON.stringify(entry ?? {}).includes(steamIdValue);
         return { ...updated, status: ok ? 200 : 500, text: ok ? 'avant/apres conformes' : JSON.stringify(entry?.metadata ?? null) };
       });
       await check('steam-accounts', 'modification identique sans audit', async () => {
@@ -2709,22 +2676,52 @@ async function main() {
         const beforeId = (before.data?.entries ?? [])[0]?.id;
         const same = await request(`/steam-accounts/${steamAccountId}`, {
           method: 'PATCH',
-          body: { status: 'suspended' },
+          body: { status: 'SUSPENDED', notes: steamNotesUpdated },
         });
         const after = await request('/audit?action=steam-account.updated&limit=1');
         const ok = same.status === 200 && (after.data?.entries ?? [])[0]?.id === beforeId;
         return { ...same, status: ok ? 200 : 500, text: ok ? 'aucun nouvel audit' : 'audit modifie' };
       });
+      await check('steam-accounts', 'resynchronisation dossier : pseudo mis a jour, statut et notes conserves', async () => {
+        const sync = await agent(serverId, agentToken, '/agent/players', {
+          method: 'POST',
+          body: {
+            players: [
+              { steamId: '76561198000000001', name: 'Audit Alpha', job: 'Citoyen', ping: 24, money: 500, health: 100, position: { x: 120, y: -80, z: 0 }, isStaff: false },
+              { steamId: '76561198000000002', name: 'Audit Bravo', job: 'Police', ping: 31, money: 900, health: 85, position: { x: -40, y: 160, z: 0 }, isStaff: true },
+              { steamId: steamIdValue, name: steamRenamed, job: 'Citoyen', ping: 28, money: 100, health: 100, position: { x: 10, y: 20, z: 0 }, isStaff: false },
+            ],
+          },
+        });
+        const r = await request(`/steam-accounts?q=${steamIdValue}`);
+        const account = (r.data?.accounts ?? []).find((item) => item.id === steamAccountId);
+        const ok =
+          (sync.status === 200 || sync.status === 201) &&
+          r.status === 200 &&
+          account?.displayName === steamRenamed &&
+          account?.status === 'SUSPENDED' &&
+          account?.notes === steamNotesUpdated &&
+          account?.createdByLabel === 'Dossier joueur' &&
+          account?.linkedPlayer?.name === steamRenamed;
+        return { ...r, status: ok ? 200 : 500, text: ok ? 'pseudo synchronise' : JSON.stringify({ sync: sync.status, account: account ?? null }) };
+      });
       await check('steam-accounts', 'filtre suspendu inclut le compte', async () => {
-        const r = await request(`/steam-accounts?scope=suspended&q=${encodeURIComponent(steamNameUpdated)}`);
+        const r = await request(`/steam-accounts?scope=suspended&q=${steamIdValue}`);
         const found = (r.data?.accounts ?? []).some((item) => item.id === steamAccountId);
         return { ...r, status: r.status === 200 && found ? 200 : 500 };
       });
       await check('steam-accounts', 'filtre actif exclut le compte suspendu', async () => {
-        const r = await request(`/steam-accounts?scope=active&q=${encodeURIComponent(steamNameUpdated)}`);
+        const r = await request(`/steam-accounts?scope=active&q=${steamIdValue}`);
         const absent = !(r.data?.accounts ?? []).some((item) => item.id === steamAccountId);
         return { ...r, status: r.status === 200 && absent ? 200 : 500 };
       });
+      await check('steam-accounts', 'pseudo non modifiable refuse', () =>
+        request(`/steam-accounts/${steamAccountId}`, {
+          method: 'PATCH',
+          body: { displayName: 'Pseudo Interdit' },
+        }),
+        [400],
+      );
       await check('steam-accounts', 'steamid non modifiable refuse', () =>
         request(`/steam-accounts/${steamAccountId}`, {
           method: 'PATCH',
@@ -2743,44 +2740,6 @@ async function main() {
         }),
         [400],
       );
-      await check('steam-accounts', 'suppression compte steam', () =>
-        request(`/steam-accounts/${steamAccountId}`, { method: 'DELETE' }),
-      );
-      await check('steam-accounts', 'suppression compte steam auditee', async () => {
-        const r = await request('/audit?action=steam-account.deleted&limit=10');
-        const entry = (r.data?.entries ?? []).find((item) => item.targetId === steamAccountId);
-        const ok =
-          r.status === 200 &&
-          entry?.metadata?.displayName === steamNameUpdated &&
-          entry?.metadata?.status === 'SUSPENDED' &&
-          entry?.metadata?.steamId32 === steamId32Value;
-        return { ...r, status: ok ? 200 : 500, text: ok ? 'audit present' : 'audit absent' };
-      });
-      await check('steam-accounts', 'compte steam supprime absent', async () => {
-        const r = await request(`/steam-accounts?q=${steamIdValue}`);
-        const absent = !(r.data?.accounts ?? []).some((item) => item.id === steamAccountId);
-        return { ...r, status: r.status === 200 && absent ? 200 : 500 };
-      });
-      await check('steam-accounts', 'suppression compte steam inexistant refusee', () =>
-        request(`/steam-accounts/${steamAccountId}`, { method: 'DELETE' }),
-        [404],
-      );
-    }
-    const comptePage = staticPageFor('/compte');
-    note('steam-accounts', 'page portail joueur /compte exportee', fs.existsSync(comptePage), comptePage);
-
-    const blockedSteam = await check('steam-accounts', 'creation compte suspendu pour recompense', () =>
-      request('/steam-accounts', {
-        method: 'POST',
-        body: { steamId: steamIdValue, displayName: `Audit Steam Bloque ${stamp}` },
-      }),
-      [201],
-    );
-    const blockedSteamId = blockedSteam?.data?.account?.id;
-    if (blockedSteamId) {
-      await check('steam-accounts', 'passage compte suspendu', () =>
-        request(`/steam-accounts/${blockedSteamId}`, { method: 'PATCH', body: { status: 'SUSPENDED' } }),
-      );
       const blockedReward = await check('steam-accounts', 'creation prime pour compte suspendu', () =>
         request('/rewards/catalog', {
           method: 'POST',
@@ -2790,21 +2749,28 @@ async function main() {
       );
       const blockedRewardId = blockedReward?.data?.reward?.id;
       if (blockedRewardId) {
-        await check('steam-accounts', 'recompense refusee pour compte suspendu', () =>
-          request('/rewards/grants', {
+        await check('steam-accounts', 'recompense refusee pour compte suspendu', async () => {
+          const r = await request('/rewards/grants', {
             method: 'POST',
             body: { rewardId: blockedRewardId, steamId: steamIdValue, serverId, reason: 'Audit compte suspendu' },
-          }),
-          [400],
-        );
+          });
+          const ok = r.status === 400 && r.data?.code === 'STEAM_ACCOUNT_INACTIVE';
+          return { ...r, status: ok ? 200 : 500, text: ok ? 'refusee' : `HTTP ${r.status} ${r.data?.code ?? ''}` };
+        });
         await check('steam-accounts', 'suppression prime compte suspendu', () =>
           request(`/rewards/catalog/${blockedRewardId}`, { method: 'DELETE' }),
         );
       }
-      await check('steam-accounts', 'suppression compte suspendu', () =>
-        request(`/steam-accounts/${blockedSteamId}`, { method: 'DELETE' }),
-      );
+      await check('steam-accounts', 'compte suspendu conserve (pas de suppression staff)', async () => {
+        const r = await request(`/steam-accounts?q=${steamIdValue}`);
+        const present = (r.data?.accounts ?? []).some(
+          (item) => item.id === steamAccountId && item.status === 'SUSPENDED' && item.displayName === steamRenamed,
+        );
+        return { ...r, status: r.status === 200 && present ? 200 : 500 };
+      });
     }
+    const comptePage = staticPageFor('/compte');
+    note('steam-accounts', 'page portail joueur /compte exportee', fs.existsSync(comptePage), comptePage);
 
     const caseCreate = await check('investigations', 'creation dossier', () =>
       request('/investigations', { method: 'POST', body: { title: `Audit dossier ${stamp}`, summary: 'Dossier audit local', priority: 'NORMAL' } }),
@@ -3009,6 +2975,14 @@ try {
   console.error('AUDIT FATAL', error instanceof Error ? error.stack : error);
   process.exitCode = 1;
 } finally {
+  try {
+    if (steamIdsForCleanup.size > 0) {
+      await prisma.steamAccount.deleteMany({ where: { steamId: { in: [...steamIdsForCleanup] } } });
+    }
+  } catch {
+    // nettoyage best effort
+  }
+  await prisma.$disconnect().catch(() => {});
   const groups = new Map();
   for (const result of results) {
     const current = groups.get(result.module) || { pass: 0, fail: 0 };

@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { ExternalLink, Gamepad2, Pencil, Trash2, UserRound } from 'lucide-react';
+import { ExternalLink, Gamepad2, Pencil, UserRound } from 'lucide-react';
 import type { SteamAccountView } from '@redcore/shared';
 import { formatDateTime, formatDuration } from '@/lib/format';
 import { Badge, Button } from '@/components/ui';
@@ -17,15 +17,11 @@ const PREVIEW_LENGTH = 280;
 export function SteamAccountCard({
   account,
   canManage,
-  busy,
   onEdit,
-  onDelete,
 }: {
   account: SteamAccountView;
   canManage: boolean;
-  busy: boolean;
   onEdit: () => void;
-  onDelete: () => void;
 }): React.ReactElement {
   const [expanded, setExpanded] = React.useState(false);
   const notes = account.notes ?? '';
@@ -50,11 +46,8 @@ export function SteamAccountCard({
         </div>
         {canManage ? (
           <div className="flex flex-wrap items-center justify-end gap-1">
-            <Button size="sm" variant="ghost" disabled={busy} onClick={onEdit}>
+            <Button size="sm" variant="ghost" onClick={onEdit}>
               <Pencil className="h-3 w-3" /> Modifier
-            </Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={onDelete}>
-              <Trash2 className="h-3 w-3" /> Supprimer
             </Button>
           </div>
         ) : null}
@@ -136,7 +129,7 @@ export function SteamAccountCard({
       ) : null}
 
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-2 text-[10.5px] text-faint">
-        <span>par {account.createdByLabel}</span>
+        <span>Source : {account.createdByLabel}</span>
         <span>mis à jour le {formatDateTime(account.updatedAt)}</span>
       </div>
     </article>

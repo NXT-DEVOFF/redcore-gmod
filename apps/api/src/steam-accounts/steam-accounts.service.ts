@@ -22,9 +22,8 @@ import {
   type SteamAccountsView,
   type SteamLinkedPlayerSummary,
 } from '@redcore/shared';
-import type { AuthUser } from '../common/types';
 import { PrismaService } from '../prisma/prisma.service';
-import type { CreateSteamAccountDto, UpdateSteamAccountDto } from './dto';
+import type { UpdateSteamAccountDto } from './dto';
 
 export interface SteamAccountSnapshot {
   displayName: string;
@@ -133,62 +132,37 @@ export class SteamAccountsService {
     return { accounts, stats };
   }
 
-  async create(input: CreateSteamAccountDto, actor: AuthUser): Promise<SteamAccountView> {
-    const parsed = parseSteamAccountId(input.steamId);
-    if (!parsed) {
-      throw new BadRequestException({
-        code: 'STEAM_ID_INVALID',
-        message: 'SteamID64 invalide : 17 chiffres et compte Steam individuel attendu.',
-      });
-    }
-
-    const existing = await this.prisma.steamAccount.findUnique({
-      where: { steamId: parsed.steamId },
-      select: { id: true },
-    });
-    if (existing) {
-      throw new ConflictException({
-        code: 'STEAM_ACCOUNT_EXISTS',
-        message: 'Un compte joueur Steam existe déjà pour ce SteamID64.',
-      });
-    }
-
-    const displayName = this.cleanDisplayName(input.displayName);
-    const notes = this.cleanNotes(input.notes ?? null);
-
-    const data = {
-      steamId: parsed.steamId,
-      steamId32: parsed.steamId32,
-      displayName,
-      notes,
-      status: 'ACTIVE' as const,
-      createdById: actor.id,
-      createdByLabel: this.authorLabel(actor),
-    };
-
-    const { account } = await this.createAccount(data, 'conflict');
-    const players = await this.linkedPlayersBySteamId([account.steamId]);
-    return this.toView(account, players.get(account.steamId) ?? null);
-  }
-
   /**
    * Provisionne un compte lors d'une premiere connexion Steam OpenID validee.
-   * Aucun plafond ne bloque la connexion d'un nouveau joueur ; un compte existant
-   * (meme cree par le staff) est retourne tel quel.
+   * Le pseudo vient du dossier joueur s'il existe (et y reste synchronise), sinon
+   * de « Joueur Steam <SteamID32> ». Un compte existant n'est jamais ecrase :
+   * seul son pseudo suit le dossier joueur s'il a change.
    */
   async findOrProvisionForPlayerLogin(
     identity: ParsedSteamAccountId,
     now: Date,
   ): Promise<SteamAccountProvisionResult> {
-    const existing = await this.prisma.steamAccount.findUnique({
-      where: { steamId: identity.steamId },
-    });
-    if (existing) return { account: existing, provisioned: false };
+    const [existing, player] = await Promise.all([
+      this.prisma.steamAccount.findUnique({ where: { steamId: identity.steamId } }),
+      this.prisma.player.findUnique({
+        where: { steamId: identity.steamId },
+        select: { name: true },
+      }),
+    ]);
+    if (existing) {
+      if (player) {
+        const displayName = this.provisionDisplayName(player.name, identity.steamId32);
+        if (displayName !== existing.displayName) {
+          const account = await this.prisma.steamAccount.update({
+            where: { id: existing.id },
+            data: { displayName },
+          });
+          return { account, provisioned: false };
+        }
+      }
+      return { account: existing, provisioned: false };
+    }
 
-    const player = await this.prisma.player.findUnique({
-      where: { steamId: identity.steamId },
-      select: { name: true },
-    });
     const data = {
       steamId: identity.steamId,
       steamId32: identity.steamId32,
@@ -199,7 +173,57 @@ export class SteamAccountsService {
       createdByLabel: 'Connexion Steam OpenID',
       lastLoginAt: now,
     };
-    return this.createAccount(data, 'return');
+    return this.createAccount(data);
+  }
+
+  /**
+   * Provisionne les comptes manquants a partir des dossiers joueurs alimentes
+   * par les agents et synchronise le pseudo. Le statut et les notes internes
+   * definis par le staff ne sont jamais ecrases.
+   */
+  async syncFromPlayerDossiers(players: Array<{ steamId: string; name: string }>): Promise<void> {
+    const entries = new Map<string, { steamId: string; steamId32: string; displayName: string }>();
+    for (const player of players) {
+      const parsed = parseSteamAccountId(player.steamId);
+      if (!parsed) continue;
+      entries.set(parsed.steamId, {
+        steamId: parsed.steamId,
+        steamId32: parsed.steamId32,
+        displayName: this.provisionDisplayName(player.name, parsed.steamId32),
+      });
+    }
+    if (entries.size === 0) return;
+
+    const existing = await this.prisma.steamAccount.findMany({
+      where: { steamId: { in: [...entries.keys()] } },
+      select: { id: true, steamId: true, displayName: true },
+    });
+    const bySteam = new Map(existing.map((account) => [account.steamId, account]));
+    const toCreate: Prisma.SteamAccountCreateManyInput[] = [];
+    for (const entry of entries.values()) {
+      const current = bySteam.get(entry.steamId);
+      if (!current) {
+        toCreate.push({
+          steamId: entry.steamId,
+          steamId32: entry.steamId32,
+          displayName: entry.displayName,
+          notes: null,
+          status: 'ACTIVE',
+          createdById: null,
+          createdByLabel: 'Dossier joueur',
+        });
+        continue;
+      }
+      if (current.displayName !== entry.displayName) {
+        await this.prisma.steamAccount.update({
+          where: { id: current.id },
+          data: { displayName: entry.displayName },
+        });
+      }
+    }
+    if (toCreate.length > 0) {
+      await this.prisma.steamAccount.createMany({ data: toCreate, skipDuplicates: true });
+    }
   }
 
   async update(id: string, input: UpdateSteamAccountDto): Promise<SteamAccountUpdateResult> {
@@ -211,10 +235,6 @@ export class SteamAccountsService {
       });
     }
 
-    const nextDisplayName =
-      input.displayName !== undefined
-        ? this.cleanDisplayName(input.displayName)
-        : existing.displayName;
     const nextNotes = input.notes === undefined ? existing.notes : this.cleanNotes(input.notes);
     let nextStatus = existing.status as SteamAccountStatus;
     if (input.status !== undefined) {
@@ -228,7 +248,6 @@ export class SteamAccountsService {
     }
 
     const changedFields: string[] = [];
-    if (nextDisplayName !== existing.displayName) changedFields.push('displayName');
     if (nextNotes !== existing.notes) changedFields.push('notes');
     if (nextStatus !== existing.status) changedFields.push('status');
 
@@ -250,7 +269,6 @@ export class SteamAccountsService {
         const account = await tx.steamAccount.update({
           where: { id },
           data: {
-            displayName: nextDisplayName,
             notes: nextNotes,
             status: nextStatus,
           },
@@ -285,42 +303,12 @@ export class SteamAccountsService {
     };
   }
 
-  async remove(id: string): Promise<SteamAccountView> {
-    const existing = await this.prisma.steamAccount.findUnique({ where: { id } });
-    if (!existing) {
-      throw new NotFoundException({
-        code: 'STEAM_ACCOUNT_NOT_FOUND',
-        message: 'Compte joueur Steam introuvable.',
-      });
-    }
-    const players = await this.linkedPlayersBySteamId([existing.steamId]);
-    const view = this.toView(existing, players.get(existing.steamId) ?? null);
-    try {
-      await this.prisma.steamAccount.delete({ where: { id } });
-    } catch (error) {
-      if (this.isMissing(error)) {
-        throw new NotFoundException({
-          code: 'STEAM_ACCOUNT_NOT_FOUND',
-          message: 'Compte joueur Steam introuvable.',
-        });
-      }
-      throw error;
-    }
-    return view;
-  }
-
   // La verification d'existence et l'insertion sont dans la meme transaction
-  // serialisable : deux creations concurrentes du meme SteamID aboutissent a un
-  // seul compte (l'autre requete relit le compte cree ou recoit un conflit).
+  // serialisable : deux premieres connexions concurrentes du meme SteamID
+  // aboutissent a un seul compte (l'autre requete relit le compte cree).
   private async createAccount(
     data: Prisma.SteamAccountUncheckedCreateInput,
-    ifExisting: 'conflict' | 'return',
   ): Promise<SteamAccountProvisionResult> {
-    const duplicate = (): ConflictException =>
-      new ConflictException({
-        code: 'STEAM_ACCOUNT_EXISTS',
-        message: 'Un compte joueur Steam existe déjà pour ce SteamID64.',
-      });
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         return await this.prisma.$transaction(
@@ -328,25 +316,19 @@ export class SteamAccountsService {
             const existing = await tx.steamAccount.findUnique({
               where: { steamId: data.steamId },
             });
-            if (existing) {
-              if (ifExisting === 'conflict') throw duplicate();
-              return { account: existing, provisioned: false };
-            }
+            if (existing) return { account: existing, provisioned: false };
             const account = await tx.steamAccount.create({ data });
             return { account, provisioned: true };
           },
           { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
         );
       } catch (error) {
-        if (error instanceof ConflictException) throw error;
         if (this.isUniqueViolation(error)) {
-          if (ifExisting === 'return') {
-            const concurrent = await this.prisma.steamAccount.findUnique({
-              where: { steamId: data.steamId },
-            });
-            if (concurrent) return { account: concurrent, provisioned: false };
-          }
-          throw duplicate();
+          const concurrent = await this.prisma.steamAccount.findUnique({
+            where: { steamId: data.steamId },
+          });
+          if (concurrent) return { account: concurrent, provisioned: false };
+          throw error;
         }
         if (this.isSerializationFailure(error) && attempt < 2) continue;
         throw error;
@@ -369,17 +351,6 @@ export class SteamAccountsService {
     return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
   }
 
-  private cleanDisplayName(value: string): string {
-    const displayName = value.trim();
-    if (displayName.length < STEAM_ACCOUNT_NAME_MIN || displayName.length > STEAM_ACCOUNT_NAME_MAX) {
-      throw new BadRequestException({
-        code: 'STEAM_ACCOUNT_NAME_INVALID',
-        message: `Le pseudo doit contenir entre ${STEAM_ACCOUNT_NAME_MIN} et ${STEAM_ACCOUNT_NAME_MAX} caractères.`,
-      });
-    }
-    return displayName;
-  }
-
   private cleanNotes(value: string | null): string | null {
     if (value === null) return null;
     const notes = value.trim();
@@ -390,11 +361,6 @@ export class SteamAccountsService {
       });
     }
     return notes || null;
-  }
-
-  private authorLabel(actor: AuthUser): string {
-    const label = actor.displayName?.trim() || actor.username?.trim();
-    return (label || 'Équipe').slice(0, 190);
   }
 
   private snapshot(account: SteamAccount): SteamAccountSnapshot {

@@ -56,9 +56,9 @@ type AssertionResult =
 /**
  * Connexion Steam OpenID 2.0 et espace joueur en lecture seule.
  *
- * Le registre staff `SteamAccount` est la référence : un compte inconnu est
- * provisionné au statut Actif (dans la limite des 500 comptes), puis son statut
- * est contrôlé à chaque connexion. Suspendu ou Désactivé bloque l'accès.
+ * Le compte `SteamAccount` est la référence : un compte inconnu est provisionné
+ * au statut Actif (sans plafond), puis son statut est contrôlé à chaque connexion.
+ * Suspendu ou Désactivé bloque l'accès.
  */
 @Injectable()
 export class PlayerAuthService {
