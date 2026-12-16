@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ALL_PERMISSIONS,
   ANTICHEAT_RULES,
   CUSTOM_THEME_PRESET,
   DASHBOARD_WIDGETS,
@@ -110,6 +111,28 @@ import {
   goalIsOverdue,
   goalStatusLabel,
   isGoalProgressConsistent,
+  PLAYER_AUTH_DEFAULT_RETURN_TO,
+  PLAYER_AUTH_RETURN_TO_MAX,
+  PLAYER_STEAM_ERRORS,
+  PLAYER_STEAM_OPENID_ENDPOINT,
+  normalizePlayerReturnTo,
+  parseSteamOpenIdIdentifier,
+  playerSanctionScopeLabel,
+  playerSanctionTypeLabel,
+  playerSteamErrorMessage,
+  sanctionAppealStatusLabel,
+  STEAM_ACCOUNT_NAME_MAX,
+  STEAM_ACCOUNT_NAME_MIN,
+  STEAM_ACCOUNT_NOTES_MAX,
+  STEAM_ACCOUNT_QUERY_MAX,
+  STEAM_ACCOUNT_SCOPES,
+  STEAM_ACCOUNT_SCOPE_KEYS,
+  STEAM_ACCOUNT_STATUSES,
+  STEAM_ACCOUNT_STATUS_KEYS,
+  isValidSteamId64,
+  parseSteamAccountId,
+  steamAccountStatusLabel,
+  steamProfileUrl,
   isValidGoalDueDate,
   resolveGoalProgress,
   PASSWORD_MIN_LENGTH,
@@ -130,7 +153,13 @@ import {
   SYSTEM_ROLES,
   REWARD_AMOUNT_MAX,
   REWARD_GRANT_STATUSES,
+  REWARD_ITEM_CLASS_MAX,
+  REWARD_ITEM_CLASS_REGEX,
+  REWARD_ITEM_QUANTITY_MAX,
+  REWARD_KINDS,
+  REWARD_KIND_LABELS,
   REWARD_NAME_MAX,
+  rewardKindLabel,
   patchNoteAiProvider,
   REDCORE_MODULES,
   MIN_BRIGHT_DARK_CONTRAST,
@@ -160,10 +189,10 @@ import {
 } from '../dist/index.js';
 
 test('catalogue de modules coherent', () => {
-  assert.equal(REDCORE_MODULES.length, 41);
+  assert.equal(REDCORE_MODULES.length, 42);
   const keys = new Set(REDCORE_MODULES.map((module) => module.key));
   assert.equal(keys.size, REDCORE_MODULES.length);
-  assert.equal(REDCORE_MODULES.filter((module) => module.status === 'live').length, 41);
+  assert.equal(REDCORE_MODULES.filter((module) => module.status === 'live').length, 42);
   assert.equal(REDCORE_MODULES.filter((module) => module.status === 'partial').length, 0);
   assert.equal(REDCORE_MODULES.filter((module) => module.status === 'planned').length, 0);
 });
@@ -678,16 +707,16 @@ test('marketplace de modules : catalogue, permissions et etat', () => {
   assert.equal(hidden.accessible, false);
   const allEntries = REDCORE_MODULES.map((module) => marketplaceModuleView(module, null, ['*']));
   const stats = marketplaceStats(allEntries);
-  assert.equal(stats.total, 41);
-  assert.equal(stats.enabled, 41);
+  assert.equal(stats.total, 42);
+  assert.equal(stats.enabled, 42);
   assert.equal(stats.disabled, 0);
-  assert.equal(stats.accessible, 41);
-  assert.equal(stats.live, 41);
+  assert.equal(stats.accessible, 42);
+  assert.equal(stats.live, 42);
   assert.equal(stats.partial, 0);
   assert.equal(stats.planned, 0);
   const groups = marketplaceGroups(allEntries);
-  assert.equal(groups.reduce((sum, group) => sum + group.total, 0), 41);
-  assert.equal(groups.reduce((sum, group) => sum + group.enabled, 0), 41);
+  assert.equal(groups.reduce((sum, group) => sum + group.total, 0), 42);
+  assert.equal(groups.reduce((sum, group) => sum + group.enabled, 0), 42);
   const systemGroup = groups.find((group) => group.key === 'systeme');
   assert.ok(systemGroup && systemGroup.total >= 7);
 });
@@ -786,6 +815,13 @@ test('appels de sanctions : constantes et permission', () => {
 test('recompenses : constantes et permission', () => {
   assert.equal(REWARD_NAME_MAX, 80);
   assert.equal(REWARD_AMOUNT_MAX, 10_000_000);
+  assert.equal(REWARD_ITEM_CLASS_MAX, 80);
+  assert.equal(REWARD_ITEM_QUANTITY_MAX, 10);
+  assert.deepEqual([...REWARD_KINDS], ['MONEY', 'ITEM', 'VEHICLE']);
+  assert.equal(REWARD_KIND_LABELS.ITEM, 'Objet');
+  assert.equal(rewardKindLabel('VEHICLE'), 'Véhicule');
+  assert.ok(REWARD_ITEM_CLASS_REGEX.test('prop_vehicle_jeep'));
+  assert.ok(!REWARD_ITEM_CLASS_REGEX.test('prop vehicle'));
   assert.deepEqual([...REWARD_GRANT_STATUSES], ['PENDING', 'COMPLETED', 'FAILED']);
   assert.ok(visibleModules(['rewards.view']).some((module) => module.key === 'rewards'));
   assert.ok(!visibleModules(['dashboard.view']).some((module) => module.key === 'rewards'));
@@ -840,6 +876,140 @@ test('catalogue patch notes coherent', () => {
   assert.equal(PATCH_NOTE_CONTENT_MAX, 2000);
   assert.equal(PATCH_NOTE_SOURCE_MAX, 8000);
   assert.ok(PATCH_NOTE_TONES.some((tone) => tone.key === 'community'));
+});
+
+test('comptes joueurs Steam : identifiants, constantes et permissions', () => {
+  assert.deepEqual([...STEAM_ACCOUNT_STATUSES], ['ACTIVE', 'SUSPENDED', 'DISABLED']);
+  assert.deepEqual([...STEAM_ACCOUNT_STATUS_KEYS], ['ACTIVE', 'SUSPENDED', 'DISABLED']);
+  assert.equal(steamAccountStatusLabel('ACTIVE'), 'Actif');
+  assert.equal(steamAccountStatusLabel('SUSPENDED'), 'Suspendu');
+  assert.equal(steamAccountStatusLabel('DISABLED'), 'Désactivé');
+  assert.equal(steamAccountStatusLabel('inconnu'), 'inconnu');
+  assert.deepEqual([...STEAM_ACCOUNT_SCOPES], ['all', 'active', 'suspended', 'disabled']);
+  assert.deepEqual([...STEAM_ACCOUNT_SCOPE_KEYS], ['all', 'active', 'suspended', 'disabled']);
+  assert.equal(STEAM_ACCOUNT_NAME_MIN, 3);
+  assert.equal(STEAM_ACCOUNT_NAME_MAX, 120);
+  assert.equal(STEAM_ACCOUNT_NOTES_MAX, 1000);
+  assert.equal(STEAM_ACCOUNT_QUERY_MAX, 100);
+
+  const parsed = parseSteamAccountId('76561198000000001');
+  assert.equal(parsed?.steamId, '76561198000000001');
+  assert.equal(parsed?.steamId32, '39734273');
+  assert.equal(parsed?.profileUrl, 'https://steamcommunity.com/profiles/76561198000000001');
+  assert.deepEqual(parseSteamAccountId('  76561198000000001  '), parsed);
+  assert.equal(parseSteamAccountId('76561197960265728')?.steamId32, '0');
+  assert.equal(parseSteamAccountId('76561202255233023')?.steamId32, '4294967295');
+  for (const invalid of [
+    '76561197960265727',
+    '76561202255233024',
+    '7656119800000000',
+    '765611980000000000',
+    '7656119800000000a',
+    '7656119 8000000001',
+    '0',
+    '',
+  ]) {
+    assert.equal(parseSteamAccountId(invalid), null, invalid);
+  }
+  assert.equal(isValidSteamId64('76561198000000002'), true);
+  assert.equal(isValidSteamId64('123'), false);
+  assert.equal(steamProfileUrl('76561198000000001'), 'https://steamcommunity.com/profiles/76561198000000001');
+  assert.equal(steamProfileUrl('inconnu'), null);
+
+  const entry = REDCORE_MODULES.find((module) => module.key === 'steam-accounts');
+  assert.ok(entry);
+  assert.equal(entry.label, 'Comptes joueurs Steam');
+  assert.equal(entry.href, '/modules/steam-accounts');
+  assert.equal(entry.status, 'live');
+  assert.equal(entry.phase, 8);
+  assert.equal(entry.group, 'commandement');
+  assert.equal(entry.icon, 'Gamepad2');
+  assert.equal(entry.permission, 'steam-accounts.view');
+  assert.equal(entry.remaining, undefined);
+  assert.ok(visibleModules(['steam-accounts.view']).some((module) => module.key === 'steam-accounts'));
+  assert.ok(!visibleModules(['dashboard.view']).some((module) => module.key === 'steam-accounts'));
+  const portal = REDCORE_MODULES.find((module) => module.key === 'portal');
+  assert.equal(portal?.remaining, undefined);
+
+  assert.ok(ALL_PERMISSIONS.includes('steam-accounts.view'));
+  assert.ok(ALL_PERMISSIONS.includes('steam-accounts.manage'));
+  const admin = SYSTEM_ROLES.find((role) => role.key === 'ADMIN');
+  const moderator = SYSTEM_ROLES.find((role) => role.key === 'MODERATOR');
+  const developer = SYSTEM_ROLES.find((role) => role.key === 'DEVELOPER');
+  const support = SYSTEM_ROLES.find((role) => role.key === 'SUPPORT');
+  for (const role of [admin, moderator]) {
+    assert.ok(role?.permissions.includes('steam-accounts.view'));
+    assert.ok(role?.permissions.includes('steam-accounts.manage'));
+  }
+  assert.ok(support?.permissions.includes('steam-accounts.view'));
+  assert.ok(!support?.permissions.includes('steam-accounts.manage'));
+  assert.ok(!developer?.permissions.includes('steam-accounts.view'));
+  assert.ok(!developer?.permissions.includes('steam-accounts.manage'));
+});
+
+test('espace joueur Steam : retour interne, identité OpenID et libellés', () => {
+  assert.equal(PLAYER_STEAM_OPENID_ENDPOINT, 'https://steamcommunity.com/openid/login');
+  assert.equal(PLAYER_AUTH_DEFAULT_RETURN_TO, '/compte');
+  assert.equal(PLAYER_AUTH_RETURN_TO_MAX, 512);
+  assert.ok(PLAYER_STEAM_ERRORS.includes('account_suspended'));
+  assert.ok(PLAYER_STEAM_ERRORS.includes('account_disabled'));
+  assert.ok(playerSteamErrorMessage('account_suspended')?.includes('suspendu'));
+  assert.ok(playerSteamErrorMessage('account_disabled')?.includes('désactivé'));
+  assert.equal(playerSteamErrorMessage('inconnu'), playerSteamErrorMessage('unexpected'));
+  assert.equal(playerSteamErrorMessage(null), null);
+  assert.equal(playerSteamErrorMessage(''), null);
+
+  assert.equal(normalizePlayerReturnTo('/compte'), '/compte');
+  assert.equal(normalizePlayerReturnTo(' /compte?onglet=appels#bas '), '/compte?onglet=appels');
+  assert.equal(normalizePlayerReturnTo('/portal'), '/portal');
+  for (const bad of [
+    undefined,
+    null,
+    42,
+    '',
+    'compte',
+    '//evil.example',
+    'https://evil.example/compte',
+    'http://evil.example',
+    '/\\evil.example',
+    '/%2fevil.example',
+    '/%5cevil.example',
+    '/compte\nSet-Cookie: x=1',
+    `/${'a'.repeat(PLAYER_AUTH_RETURN_TO_MAX)}`,
+  ]) {
+    assert.equal(normalizePlayerReturnTo(bad), '/compte', String(bad));
+  }
+
+  const steamId = '76561198000000001';
+  const identifier = `https://steamcommunity.com/openid/id/${steamId}`;
+  assert.equal(parseSteamOpenIdIdentifier(identifier)?.steamId, steamId);
+  assert.equal(parseSteamOpenIdIdentifier(identifier)?.steamId32, '39734273');
+  assert.equal(parseSteamOpenIdIdentifier(identifier)?.profileUrl, `https://steamcommunity.com/profiles/${steamId}`);
+  for (const bad of [
+    undefined,
+    null,
+    42,
+    'http://steamcommunity.com/openid/id/76561198000000001',
+    'https://steamcommunity.com/openid/id/7656119800000000',
+    'https://steamcommunity.com/openid/id/76561198000000001/extra',
+    'https://steamcommunity.com/openid/id/ 76561198000000001',
+    'https://steamcommunity.com/openid/id/76561197960265727',
+    'https://evil.example/openid/id/76561198000000001',
+    `https://steamcommunity.com/openid/id/${steamId}x`,
+  ]) {
+    assert.equal(parseSteamOpenIdIdentifier(bad), null, String(bad));
+  }
+
+  assert.equal(playerSanctionTypeLabel('BAN'), 'Bannissement définitif');
+  assert.equal(playerSanctionTypeLabel('BLACKLIST'), 'Blacklist réseau');
+  assert.equal(playerSanctionTypeLabel('AUTRE'), 'AUTRE');
+  assert.equal(playerSanctionScopeLabel('NETWORK'), 'Réseau');
+  assert.equal(playerSanctionScopeLabel('SERVER'), 'Serveur');
+  assert.equal(playerSanctionScopeLabel('AUTRE'), 'AUTRE');
+  assert.equal(sanctionAppealStatusLabel('PENDING'), 'En attente');
+  assert.equal(sanctionAppealStatusLabel('ACCEPTED'), 'Acceptée');
+  assert.equal(sanctionAppealStatusLabel('REJECTED'), 'Refusée');
+  assert.equal(sanctionAppealStatusLabel('AUTRE'), 'AUTRE');
 });
 
 test('politique de mot de passe', () => {

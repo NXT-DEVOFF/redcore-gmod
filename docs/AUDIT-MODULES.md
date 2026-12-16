@@ -1,9 +1,9 @@
-# Audit des modules REDCORE — 13 novembre 2026, mise à jour du 15 décembre 2026
+# Audit des modules REDCORE — 13 novembre 2026, mise à jour du 16 décembre 2026
 
 ## Périmètre exécuté
 
 - API NestJS locale authentifiée avec le compte propriétaire du seed.
-- Base MariaDB locale portable sur `127.0.0.1:3307`, migrations phase 7, Discord, portail (`20261215150000_portal_player`, `20261215160000_portal_role_permissions`), récompenses (`20261215170000_rewards`), appels de sanctions (`20261215180000_sanction_appeals`), rapports personnalisés (`20261215190000_reports`), thèmes personnalisés (`20261215200000_themes`), widgets du tableau de bord (`20261215210000_widgets`), marketplace de modules (`20261215220000_marketplace`), journal de bord (`20261215230000_handover`), sondages internes (`20261215234500_polls`), événements RP (`20261215235500_events`), base de connaissances (`20261215235900_knowledge`), recrutements (`20261216000000_recruitment`) planning staff (`20261216010000_planning`) et objectifs d’équipe (`20261216020000_goals`) appliquées.
+- Base MariaDB locale portable sur `127.0.0.1:3307`, migrations phase 7, Discord, portail (`20261215150000_portal_player`, `20261215160000_portal_role_permissions`), récompenses (`20261215170000_rewards`), appels de sanctions (`20261215180000_sanction_appeals`), rapports personnalisés (`20261215190000_reports`), thèmes personnalisés (`20261215200000_themes`), widgets du tableau de bord (`20261215210000_widgets`), marketplace de modules (`20261215220000_marketplace`), journal de bord (`20261215230000_handover`), sondages internes (`20261215234500_polls`), événements RP (`20261215235500_events`), base de connaissances (`20261215235900_knowledge`), recrutements (`20261216000000_recruitment`), planning staff (`20261216010000_planning`), objectifs d’équipe (`20261216020000_goals`), comptes joueurs Steam (`20261216030000_steam_accounts`) et récompenses en objets/véhicules (`20261216040000_reward_items`) appliquées.
 - Agent Garry's Mod simulé par HTTP avec un jeton réel créé par l'API.
 - Export statique local régénéré et pages du catalogue vérifiées.
 - Aucun test d'écriture n'a été exécuté sur la base de production.
@@ -12,11 +12,11 @@
 
 | Contrôle | Résultat |
 | --- | --- |
-| Contrôles fonctionnels automatisés | **428/428** |
-| Pages du catalogue dans l'export local | **41/41** |
+| Contrôles fonctionnels automatisés | **476/476** |
+| Pages du catalogue dans l'export local | **42/42** |
 | `npm run typecheck` | **0 erreur** |
-| `npm test` | **24/24** |
-| Build Next.js + export statique | **succès, 66 pages statiques (64 fichiers HTML)** |
+| `npm test` | **25/25** |
+| Build Next.js + export statique | **succès, 67 pages statiques (65 fichiers HTML)** |
 | Syntaxe Lua 5.1 des fichiers addon | **9/9** (parseur `luaparse`, sans exécution GMod) |
 | Parcours navigateur authentifié local | **login, console, paramètres, intégrations et Discord chargés** |
 | API locale | health 200, base `up` |
@@ -51,12 +51,12 @@ exécuté dans Garry's Mod.
 | Investigations | dossier, preuves, accès nominatifs, export PDF réel (`%PDF`) | 100 % local |
 | Anticheat | règles, détection agent, lecture des détections | 100 % local — règle Lua réelle non testée |
 | Économie | ingestion agent, résumé, classes de richesse, anomalies, correction contrôlée | 100 % local |
-| Récompenses | création/modification/suppression de prime, refus joueur hors ligne, refus de `GIVE_MONEY` par l'endpoint générique, attribution à un joueur connecté, commande `GIVE_MONEY` livrée et accusée, statut `COMPLETED`, lecture sans session 401 | 100 % local — `addMoney` DarkRP réel et navigateur non testés |
+| Récompenses | création/modification/suppression de primes argent, objet et véhicule, validations 400 (classe absente, montant interdit), refus joueur hors ligne, refus de `GIVE_MONEY`/`GIVE_ITEM`/`GIVE_VEHICLE` par l'endpoint générique, attribution des trois types à un joueur connecté, commandes `GIVE_MONEY`/`GIVE_ITEM`/`GIVE_VEHICLE` livrées et accusées, statuts `COMPLETED` et statistiques par type, lecture sans session 401 | 100 % local — `addMoney` DarkRP réel, `Player:Give`, spawn de véhicule et navigateur non testés |
 | Appels de sanctions | dépôt public sans session (réponse générique), refus SteamID/message, lecture staff 401 sans session, appel lié à la sanction active, décision invalide 400, acceptation avec levée de la sanction, refus sans levée | 100 % local — resynchronisation agent réelle et navigateur non testés |
 | Rapports personnalisés | création, validations 400, modification, exécution sur données réelles, export CSV, 404, 401 sans session, permissions par indicateur (ADMIN vs MODERATOR) | 100 % local — navigateur non testé |
 | Thèmes personnalisés | presets et couleur personnalisée, contrôle de contraste, lecture publique, 401 sans session, 400 sur entrées invalides, synchronisation avec la marque, audit avant/après, ADMIN sans `themes.manage` → 403 | 100 % local — navigateur non testé |
 | Widgets du tableau de bord | composition personnelle (activation, ordre, masquage), 401 sans session, 400 sur entrées invalides, isolation entre comptes, audit avant/après, permissions `widgets.view`/`widgets.manage`, rendu réel du dashboard par widgets | 100 % local — navigateur non testé |
-| Marketplace de modules | catalogue local des 41 modules, état d’activation (`ModuleState`), 401 sans session, 400/404 sur entrées invalides, activation/désactivation persistée et auditée, permissions `marketplace.view`/`marketplace.manage`, mode lecture seule | 100 % local — navigateur non testé |
+| Marketplace de modules | catalogue local des 42 modules, état d’activation (`ModuleState`), 401 sans session, 400/404 sur entrées invalides, activation/désactivation persistée et auditée, permissions `marketplace.view`/`marketplace.manage`, mode lecture seule | 100 % local — navigateur non testé |
 | Journal de bord | notes CRUD, épinglage, recherche et filtres catégorie/serveur, validation stricte, audit avant/après, permissions `handover.view`/`handover.manage`, rôles personnalisés et mode lecture seule | 100 % local — navigateur non testé |
 | Sondages internes | sondages à choix unique, vote unique par compte, clôture manuelle ou datée, expiration, validation stricte, audit avant/après, permissions `polls.view`/`polls.vote`/`polls.manage`, rôles personnalisés et mode lecture seule | 100 % local — navigateur non testé |
 | Événements RP | agenda staff (période ISO avec fuseau, catégorie, statut, lieu, capacité, serveur optionnel), validation stricte des dates calendaires, filtres Actifs/Archivés/serveur, tri, audit avant/après, permissions `events.view`/`events.manage`, rôles personnalisés et mode lecture seule | 100 % local — navigateur non testé |
@@ -64,6 +64,7 @@ exécuté dans Garry's Mod.
 | Recrutements | suivi des candidatures staff (poste, contact, motivation, note interne), statut initial Nouvelle obligatoire, étapes jusqu’à Accepté/Refusé, recherche et filtres, statistiques, audit avant/après, permissions `recruitment.view`/`recruitment.manage`, rôles personnalisés et mode lecture seule | 100 % local — navigateur non testé |
 | Planning staff | créneaux de garde (membre assigné, début/fin, notes), statut dérivé des horaires (À venir, En cours, Passé), recherche et filtres, statistiques, audit avant/après, permissions `planning.view`/`planning.manage`, rôles personnalisés et mode lecture seule | 100 % local — navigateur non testé |
 | Objectifs d’équipe | objectifs internes (responsable, échéance facultative, progression 0–100, statut En cours/Atteint/Abandonné), recherche et filtres, statistiques, règles de cohérence progression/statut, audit avant/après, permissions `goals.view`/`goals.manage`, rôles personnalisés et mode lecture seule | 100 % local — navigateur non testé |
+| Comptes joueurs Steam | registre staff (SteamID64 validé, SteamID32 et URL dérivés, statut Actif/Suspendu/Désactivé appliqué au refus des récompenses et à la connexion Steam OpenID, notes, rattachement au dossier joueur, encart réciproque sur le dossier joueur avec statut et lien vers le registre filtré), connexion Steam OpenID et espace joueur `/compte` (compte, dossier de jeu, sanctions, appels), recherche et filtres, statistiques, audit avant/après sans SteamID64 complet, permissions `steam-accounts.view`/`steam-accounts.manage`, rôles personnalisés et mode lecture seule | 100 % local — registre, dossier joueur et espace joueur `/compte` testés dans Chrome réel |
 | DarkRP | CRUD métier, publication, génération Lua, commande agent, déploiement SUCCEEDED | 100 % local — application DarkRP réelle non testée |
 | Addons | inventaire, conflits de versions/ateliers, exploration `FILES` par l'agent | 100 % local — sortie réelle GMod non testée |
 | Studio Lua | création, analyse, modification d'extrait | 100 % local |
@@ -754,15 +755,193 @@ goals.
 
 Limites : UI non testée dans un navigateur réel ; build non déployé en production.
 
+## Mise à jour du 15 décembre 2026 — Comptes joueurs Steam
+
+Le module Comptes joueurs Steam (42e module `live`, phase 8) a été ajouté localement. La
+migration `20261216030000_steam_accounts` ajoute la table `SteamAccount`, l’enum
+`SteamAccountStatus` et les permissions `steam-accounts.view` (ADMIN, MODERATOR, SUPPORT)
+et `steam-accounts.manage` (ADMIN, MODERATOR) sur les rôles système existants.
+
+- `scripts/audit-modules.mjs` : **30 contrôles Comptes joueurs Steam** (lecture et écriture
+  refusées sans session, filtre invalide, SteamID64 hors plage, pseudo court, statut fourni
+  à la création, champ supplémentaire, création avec espaces normalisés, SteamID32 et URL
+  dérivés, dossier joueur rattaché, audit de création sans SteamID64 complet, doublon 409,
+  modification avec audit avant/après, modification identique sans audit, filtres
+  Suspendus/Actifs, SteamID64 non modifiable, statut invalide, notes trop longues,
+  suppression et audit, absence, seconde suppression 404, page du catalogue, compte
+  suspendu et récompense refusée).
+- Vérification directe complémentaire (`scripts/audit-steam-accounts.mjs`, 97 contrôles) :
+  401 sans session (lecture, création,
+  modification, suppression), 21 créations invalides 400, 12 modifications invalides 400,
+  création A/B normalisée, doublons 409, recherche par pseudo sans accents, SteamID64,
+  SteamID32 et notes, filtres Actifs/Suspendus/Désactivés, tri actifs avant suspendus,
+  audit `steam-account.created`/`.updated`/`.deleted` avec instantanés avant/après et
+  SteamID32 seulement, modification identique et PATCH vide sans nouvel audit, notes
+  blanches normalisées à `null`, statut insensible à la casse, rattachement au dossier
+  joueur et recherche par nom du dossier, dossier joueur exposant le résumé du compte
+  Steam sans notes internes, statut Actif puis Suspendu reflété sur le dossier, résumé
+  masqué sans `steam-accounts.view` et lien retiré après suppression du compte, création
+  concurrente du même SteamID (un 201 et un 409), suppression du compte sans supprimer le
+  dossier joueur, 404 sur compte inexistant, absence de plafond : deux créations
+  concurrentes à 499 (deux 201, 501 comptes), création supplémentaire acceptée au-delà de
+  500 et liste complète (longueur et statistiques alignées) puis nettoyage, rôles
+  personnalisés view seule (lecture 200, écriture 403), manage seule
+  (lecture 403, création/modification/suppression 200/201) et sans permission (403).
+- Permissions vérifiées en base locale : ADMIN et MODERATOR `steam-accounts.view` +
+  `steam-accounts.manage`, SUPPORT `steam-accounts.view`, DEVELOPER aucune permission.
+- Interface `/modules/steam-accounts` (`page.tsx`, `steam-account-card.tsx`,
+  `steam-account-form-modal.tsx`) : accès refusé sans `steam-accounts.view`, lecture seule
+  sans `steam-accounts.manage`, aperçu du SteamID32 et du profil pendant la saisie,
+  SteamID64 verrouillé en édition, statut verrouillé Actif à la création, notes longues
+  repliables, lien vers le dossier joueur et le profil Steam, recherche initiale lue
+  depuis `?q=` (lien entrant du dossier joueur), suppression confirmée, actualisation
+  silencieuse toutes les 30 s, affichage progressif par blocs de 30. Le dossier joueur
+  `/players/[id]` affiche un encart « Compte Steam » avec le pseudo du registre, le
+  badge de statut (Actif, Suspendu, Désactivé ou Non inscrit) et le lien vers
+  `/modules/steam-accounts?q=<SteamID64>` ; sans compte lié, il affiche « Aucun compte
+  Steam lié à ce dossier ». Le résumé (`id`, `steamId`, `displayName`, `status`) n’est
+  renvoyé par `GET /api/players/:id` qu’avec `steam-accounts.view` (sinon message de
+  permission requise) et les notes internes ne sont jamais exposées. La recherche du
+  registre lit `?q=` comme source de vérité (navigation précédente/suivante, lien de menu
+  sans filtre et saisie synchronisée dans l’URL) sans requête initiale non filtrée.
+- Identité : `parseSteamAccountId` valide la plage individuelle Valve et dérive le
+  SteamID32 et l’URL publique sans appel réseau. Le registre est désormais relié à la
+  connexion Steam OpenID et à l’espace joueur (voir la mise à jour ci-dessous) : le statut
+  Actif autorise la connexion, Suspendu ou Désactivé la bloque et révoque les sessions
+  joueur. Il ne bloque toujours pas la connexion au serveur de jeu, mais il bloque
+  l’attribution d’une récompense en argent (`STEAM_ACCOUNT_INACTIVE`).
+
+Limites (périmètre initial) : UI non testée dans un navigateur réel ; registre local seul
+avant l’ajout de l’espace joueur ; build non déployé en production.
+
+## Mise à jour du 16 décembre 2026 — Récompenses en objets et véhicules
+
+Le module Récompenses a été étendu aux primes en objets (arme/SWEP, quantité 1 à 10) et
+en véhicules (quantité fixe 1), en plus de l'argent. La migration
+`20261216040000_reward_items` ajoute l'enum `RewardKind` (`MONEY`, `ITEM`, `VEHICLE`),
+les colonnes `kind`, `itemClass` et `quantity` sur `Reward` et `RewardGrant`, le montant
+par défaut 0 pour les primes non monétaires, les valeurs d'enum `GIVE_ITEM` et
+`GIVE_VEHICLE` et les index de type. Les primes existantes restent `MONEY` avec leur
+montant.
+
+- `scripts/audit-modules.mjs` : **29 contrôles Récompenses** (lecture protégée, création
+  de primes argent/objet/véhicule avec le payload de l'interface, refus d'un objet sans
+  classe et d'un véhicule avec montant, changements de type argent → objet → véhicule →
+  argent avec le payload de l'interface, refus de `GIVE_MONEY`, `GIVE_ITEM` et
+  `GIVE_VEHICLE` par l'endpoint générique, modification des primes, refus d'un joueur
+  hors ligne, attribution des trois types à un joueur connecté, livraison et accusé des
+  commandes `give_money`, `give_item` et `give_vehicle`, statuts `COMPLETED` avec
+  instantané type/classe/quantité et statistiques par type, suppression des trois primes,
+  page exportée).
+- Vérifications complémentaires : `npm run typecheck` 0 erreur ; `npm test` 25/25 avec
+  les constantes et libellés des types de récompense ; build API réussi ; export
+  statique web réussi (67 pages, 65 fichiers HTML, `/modules/rewards` présent).
+- Page `/modules/rewards` : choix du type dans le catalogue, classe GMod et quantité
+  pour les objets, classe seule pour les véhicules (quantité fixée à 1 lors du changement
+  de type), payload sans `amount` pour les types non monétaires, affichage du type, de la
+  classe et de la quantité (y compris × 1) dans le catalogue, les attributions et
+  l'historique, statistiques des quantités d'objets et de véhicules versés.
+- Addon Lua 0.2.2 : commandes `give_money`, `give_item` et `give_vehicle`. `give_item`
+  vérifie la classe via `weapons.GetStored` puis remet chaque exemplaire avec
+  `Player:Give` ; `give_vehicle` vérifie la classe (entité scriptée ou liste `Vehicles`),
+  crée et spawne l'entité près du joueur puis appelle `EnterVehicle`, avec suppression
+  de l'entité si le spawn ou l'entrée échoue.
+
+Limites : UI non testée dans un navigateur réel ; les commandes `give_money`, `give_item`
+et `give_vehicle` n'ont pas été exécutées dans un serveur GMod/DarkRP réel ; build non
+déployé en production.
+
+## Mise à jour du 16 décembre 2026 — Connexion Steam OpenID et espace joueur
+
+La migration `20261216050000_player_auth` ajoute la table `PlayerAuthSession` (session
+joueur dédiée, jeton haché SHA-256) et la colonne `SteamAccount.lastLoginAt`. Le registre
+staff `SteamAccount` est la référence de la connexion : Actif autorise l’espace joueur,
+Suspendu ou Désactivé bloque la connexion et révoque les sessions joueur actives.
+
+- `scripts/audit-modules.mjs` : **34 contrôles Comptes joueurs Steam** (les 30 existants
+  plus espace joueur protégé sans session → 401, routes espace joueur exposées dans
+  OpenAPI, initiation Steam OpenID avec cookie d’état httpOnly/SameSite=Lax, page
+  `/compte` exportée).
+- Vérification dédiée `scripts/audit-player-auth.mjs` (**36 contrôles**, faux fournisseur
+  OpenID local et API de test isolée sur un port dédié) : 401 sans session (lecture et
+  déconnexion), OpenAPI, redirection `checkid_setup` avec `identifier_select` et
+  `return_to` sur le callback, cookie d’état `rc_psteam`, rejet sans cookie d’état ou avec
+  état modifié, callback valide (`rc_ps` httpOnly/SameSite=Lax/chemin
+  `/api/player-auth`), provisionnement d’un compte inconnu dans `SteamAccount` (pseudo du
+  dossier joueur, créateur « Connexion Steam OpenID », `lastLoginAt`), session hachée
+  SHA-256 liée au compte, `/me` limité au compte, au dossier de jeu, aux sanctions
+  (libellés, statut actif, motif de levée) et aux appels du joueur (réponse de l’équipe,
+  sanction liée), registre staff visible avec `lastLoginAt` et dossier lié, annotation
+  interne du staff sans écraser pseudo ni session, absence de fuite (notes internes,
+  preuves, identité du relecteur, autre joueur), cloisonnement des cookies staff/joueur,
+  cookie joueur falsifié rejeté et effacé, déconnexion et révocation, `returnTo` externe
+  ignoré, compte préexistant conservé (même identifiant, pseudo et notes), passage
+  Suspendu → session révoquée et `/me` → 401 `STEAM_ACCOUNT_SUSPENDED`, reconnexion
+  Suspendu → `account_suspended` sans session et `lastLoginAt` inchangé, Désactivé →
+  `account_disabled` sans session, audits `player.login` (provisionnement) et
+  `player.login.blocked` (Suspendu et Désactivé) avec SteamID32 seulement, assertion
+  falsifiée rejetée par `check_authentication`, réponse `is_valid:false` rejetée,
+  fournisseur indisponible → `steam_unavailable`, annulation → `cancelled`, deux premières
+  connexions concurrentes (un seul compte provisionné, deux sessions actives), session
+  expirée refusée (`PLAYER_SESSION_EXPIRED`), suppression du compte Steam avec cascade
+  des sessions et cookie refusé, au-delà de 500 comptes existants la connexion d’un
+  nouveau compte reste acceptée (501e compte Actif créé, session ouverte, aucun plafond).
+- Correction de l’interblocage des connexions simultanées : la transaction de connexion
+  met à jour `SteamAccount.lastLoginAt` avant d’insérer `PlayerAuthSession`. L’ordre
+  inverse prenait un verrou partagé sur le compte (clé étrangère) puis attendait son
+  verrou exclusif, ce qui provoquait un P2034 aléatoire quand deux callbacks du même
+  compte arrivaient ensemble. Le détail d’échec du contrôle concurrent est enrichi
+  (redirections, cookies, sessions, pseudo). `scripts/audit-player-auth.mjs` : 36/36 sur
+  5 exécutions consécutives ; le journal API indique le code Prisma en cas d’erreur
+  inattendue.
+- Le plafond de 500 comptes, qui refusait la connexion du 501e joueur
+  (`accounts_limit`), est supprimé : le registre et la connexion n’ont plus de limite,
+  la liste du registre n’est plus tronquée à 500 lignes et l’erreur `accounts_limit`
+  n’existe plus. Le garde de session ne charge plus que `id`, `steamId32` et `status` du
+  compte Steam (les notes internes ne sont plus lues à chaque requête joueur).
+- Provisionnement centralisé dans `SteamAccountsService.findOrProvisionForPlayerLogin`
+  (même transaction sérialisable que la création staff, sans plafond) ; les sessions
+  joueur expirées ou révoquées depuis plus de 30 jours sont purgées par
+  `MaintenanceService.applyRetention`.
+- Vérifications complémentaires : `npm test` 26/26 ; `npm run typecheck` 0 erreur ; build
+  API réussi ; export statique web réussi (68 pages, 66 fichiers HTML, `/compte`
+  présent) ; migration appliquée (59 tables, 27 migrations) ;
+  `scripts/audit-steam-accounts.mjs` 97/97 ; `scripts/audit-player-auth.mjs` 36/36 sur
+  5 exécutions consécutives ; `scripts/audit-modules.mjs` 480/480.
+- Interface `/compte` (page statique + `view.tsx`), liens « Espace joueur » dans l’en-tête
+  et le pied public, le portail et la page de connexion staff, bouton « Se connecter
+  avec Steam », messages d’erreur `steam_error` dédiés, compte Steam, dossier de jeu,
+  statistiques, sanctions et appels ; `steam-account-card` et textes du registre staff
+  mis à jour (`lastLoginAt`, blocage espace joueur) ; encart réciproque sur le dossier
+  joueur et recherche initiale `?q=` du registre.
+- Vérification navigateur réelle `/compte` (Chrome headless, **11 contrôles** sur
+  l’export statique servi localement avec un faux fournisseur OpenID local) : page non
+  connectée sans donnée joueur, clic sur « Se connecter avec Steam », retour sur
+  `/compte` avec cookie `rc_ps` httpOnly/SameSite=Lax/chemin `/api/player-auth`,
+  compte Actif, dossier de jeu, statistiques, sanctions et appels affichés, notes
+  internes/preuves/identité staff/autre joueur masqués, session conservée au
+  rechargement, passage Suspendu en session → accès bloqué et cookie effacé,
+  reconnexion Suspendu → `account_suspended` sans session, Désactivé →
+  `account_disabled` sans session, réactivation puis déconnexion (session révoquée),
+  aucune erreur JavaScript.
+- Vérification navigateur réelle dossier joueur ↔ registre après refactorisation (Chrome
+  headless via Next dev, **7 contrôles**) : encart Compte Steam (pseudo, badge Actif puis
+  Suspendu), lien vers `/modules/steam-accounts?q=<SteamID64>`, recherche préremplie et
+  filtrée sur le seul compte, retour au registre sans `?q=` réinitialisant la recherche,
+  badge Non inscrit et message dédié sans compte, note interne masquée, aucune erreur
+  JavaScript. Build non déployé en production.
+
 ## Conclusion
 
-Le catalogue local contient **41 modules `live`**, **0 module `partial`** et **0 module
-`planned`**, et les **428 contrôles locaux** passent. Le dernier déploiement en production
+Le catalogue local contient **42 modules `live`**, **0 module `partial`** et **0 module
+`planned`**, et les **480 contrôles locaux** passent (dont 36 contrôles dédiés à l’espace
+joueur Steam OpenID et 97 pour le registre Steam). Le dernier déploiement en production
 (13 novembre 2026) contient 27 modules `live` et ne comprend pas encore le portail joueur,
-les récompenses, les appels de sanctions, les rapports personnalisés, les thèmes
-personnalisés, les widgets du tableau de bord, le marketplace de modules, le journal
-de bord, les sondages internes, les événements RP, la base de connaissances, les
-recrutements, le planning staff ni les objectifs d’équipe.
+les récompenses (y compris objets et véhicules), les appels de sanctions, les rapports
+personnalisés, les thèmes personnalisés, les widgets du tableau de bord, le marketplace
+de modules, le journal de bord, les sondages internes, les événements RP, la base de
+connaissances, les recrutements, le planning staff, les objectifs d’équipe, les comptes
+joueurs Steam ni l’espace joueur Steam OpenID.
 Discord et Pterodactyl sont validés en production. Les limites restantes sont externes au
 code du catalogue : aucun serveur GMod réel n’a encore envoyé de heartbeat, aucun webhook
 Discord n’a été fourni et aucune clé de fournisseur IA n’est configurée. Ces points ne

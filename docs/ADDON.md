@@ -16,9 +16,9 @@ sv_hibernate_think   1
 
 `sv_hibernate_think 1` est indispensable sur un serveur vide : sans lui, GMod
 hiberne et gèle les timers Lua, donc l’agent cesse d’envoyer les heartbeats.
-L’addon 0.2.1 le force aussi au démarrage de l’agent.
+L’addon 0.2.2 le force aussi au démarrage de l’agent.
 
-3. Redémarrer le serveur. La console doit afficher `[REDCORE] Agent 0.2.1 demarre`.
+3. Redémarrer le serveur. La console doit afficher `[REDCORE] Agent 0.2.2 demarre`.
 
 Le jeton se génère dans **Serveurs → (serveur) → Agent → Regenerer**. Il n'est affiché
 qu'une seule fois. Ne le placez jamais dans un fichier client ni dans un dépôt.
@@ -77,10 +77,16 @@ Toutes les requêtes portent `x-redcore-server` et `x-redcore-token`.
 | `freeze` / `unfreeze` | `{ steamId }` | `Player:Freeze` |
 | `set_job` | `{ steamId, job }` | changement de métier DarkRP (si DarkRP chargé) |
 | `give_money` | `{ steamId, amount, reason }` | prime en argent en jeu via `Player:addMoney` (si DarkRP chargé) |
+| `give_item` | `{ steamId, itemClass, quantity, reason }` | remet 1 à 10 armes/SWEP via `Player:Give` (classe enregistrée dans `weapons`) |
+| `give_vehicle` | `{ steamId, itemClass, quantity: 1, reason }` | crée et spawne un véhicule près du joueur puis le fait monter dedans (`EnterVehicle`) |
 | `sync_sanctions` | — | force la synchronisation des sanctions |
 
-`give_money` (addon 0.2.1) appelle `Player:addMoney` de DarkRP et refuse l'action si
-DarkRP n'est pas chargé ; il n'a pas encore été exécuté dans un serveur GMod réel.
+`give_money`, `give_item` et `give_vehicle` (addon 0.2.2) n'ont pas encore été exécutés
+dans un serveur GMod/DarkRP réel. `give_money` appelle `Player:addMoney` de DarkRP et
+refuse l'action si DarkRP n'est pas chargé. `give_item` vérifie que la classe est une
+arme/SWEP connue avant de remettre chaque exemplaire ; `give_vehicle` vérifie que la
+classe est un véhicule connu (`scripted_ents` ou liste `Vehicles`), refuse le spawn ou
+l'entrée en cas d'échec et supprime l'entité créée si le joueur ne peut pas monter.
 
 `lua` (exécution ad-hoc) est **refusé par l'API** (`LUA_EXEC_DISABLED`) jusqu'au Studio et
 au pipeline de déploiement (Phase 5), qui exigeront une validation humaine.

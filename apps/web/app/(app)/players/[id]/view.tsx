@@ -3,9 +3,11 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, Ban, Clock, Gamepad2, ShieldAlert, Users } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, Clock, Gamepad2, ShieldAlert, Users } from 'lucide-react';
+import { steamAccountStatusLabel, type PlayerSteamAccountSummary, type SteamAccountStatus } from '@redcore/shared';
 import { api } from '@/lib/api';
 import { useAsync } from '@/lib/use-async';
+import { useSession } from '@/lib/session';
 import { formatDateTime, formatDuration, formatRelative } from '@/lib/format';
 import {
   Badge,
@@ -21,6 +23,12 @@ import {
   Td,
   Th,
 } from '@/components/ui';
+
+const STEAM_STATUS_TONES: Record<SteamAccountStatus, 'success' | 'warning' | 'muted'> = {
+  ACTIVE: 'success',
+  SUSPENDED: 'warning',
+  DISABLED: 'muted',
+};
 
 interface PlayerDetail {
   player: {
@@ -45,6 +53,7 @@ interface PlayerDetail {
     durationSec: number | null;
   }[];
   jobStats: { job: string; seconds: number }[];
+  steamAccount: PlayerSteamAccountSummary | null;
   sanctions: {
     id: string;
     type: string;
@@ -58,6 +67,8 @@ interface PlayerDetail {
 export default function PlayerDetailPage(): React.ReactElement {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === 'string' ? params.id : '';
+  const { can } = useSession();
+  const canViewSteam = can('steam-accounts.view');
   const { data, loading, error } = useAsync<PlayerDetail>(() => api<PlayerDetail>(`/players/${id}`), [id]);
 
   if (loading && !data) return <LoadingBlock label="Chargement du dossier joueur…" />;
@@ -81,6 +92,7 @@ export default function PlayerDetailPage(): React.ReactElement {
   }
 
   const { player } = data;
+  const steamAccount = canViewSteam ? data.steamAccount : null;
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-5">
@@ -155,6 +167,45 @@ export default function PlayerDetailPage(): React.ReactElement {
         </Card>
 
         <div className="space-y-3">
+          <Card>
+            <CardHeader
+              title="Compte Steam"
+              action={
+                canViewSteam ? (
+                  steamAccount ? (
+                    <Badge tone={STEAM_STATUS_TONES[steamAccount.status]} dot>
+                      {steamAccountStatusLabel(steamAccount.status)}
+                    </Badge>
+                  ) : (
+                    <Badge tone="muted">Non inscrit</Badge>
+                  )
+                ) : null
+              }
+            />
+            <CardBody className="space-y-2.5">
+              {!canViewSteam ? (
+                <p className="text-[11.5px] leading-relaxed text-faint">
+                  Permission steam-accounts.view requise pour consulter le compte Steam.
+                </p>
+              ) : steamAccount ? (
+                <>
+                  <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
+                    <Gamepad2 className="h-3.5 w-3.5 shrink-0 text-accent-bright" />
+                    <span className="truncate">{steamAccount.displayName}</span>
+                  </div>
+                  <Link
+                    href={`/modules/steam-accounts?q=${encodeURIComponent(steamAccount.steamId)}`}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 py-1.5 text-[11px] font-medium text-ink transition-colors hover:border-line-strong"
+                  >
+                    Ouvrir dans le registre Steam <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </>
+              ) : (
+                <p className="text-[11.5px] leading-relaxed text-faint">Aucun compte Steam lié à ce dossier.</p>
+              )}
+            </CardBody>
+          </Card>
+
           <Card>
             <CardHeader title="Identites" subtitle="Historique des pseudonymes observes" />
             <CardBody className="space-y-2">

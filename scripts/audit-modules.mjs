@@ -168,6 +168,7 @@ async function main() {
     ['recruitment', '/recruitment'],
     ['planning', '/planning'],
     ['goals', '/goals'],
+    ['steam-accounts', '/steam-accounts'],
   ];
   for (const [module, url] of reads) {
     await check(module, `lecture ${url}`, () => request(url));
@@ -180,7 +181,7 @@ async function main() {
   note(
     'catalogue',
     'statuts modules',
-    catalogue.status === 200 && catalogueCounts.live === 41 && catalogueCounts.partial === 0 && catalogueCounts.planned === 0,
+    catalogue.status === 200 && catalogueCounts.live === 42 && catalogueCounts.partial === 0 && catalogueCounts.planned === 0,
     `${catalogueCounts.live} live / ${catalogueCounts.partial} partial / ${catalogueCounts.planned} planned`,
   );
   await check('api', 'OpenAPI locale', () => fetch('http://127.0.0.1:4000/api/docs').then((r) => ({ status: r.status, text: '' })));
@@ -253,6 +254,10 @@ async function main() {
     note('servers', 'serveur de test disponible', false, 'reponse de creation incomplete');
   } else {
     note('servers', 'jeton agent retourne', agentToken.startsWith('rcag_'), `prefixe ${agentToken.slice(0, 8)}`);
+    const steamBase = 76561197960265728n;
+    const steamNumeric = steamBase + BigInt(3_000_000_000 + (Date.now() % 900_000_000));
+    const steamIdValue = steamNumeric.toString();
+    const steamId32Value = (steamNumeric - steamBase).toString();
     await check('portal', 'serveur TEST absent du portail public', async () => {
       const r = await fetch(`${API}/portal`);
       const data = await r.json().catch(() => null);
@@ -271,7 +276,7 @@ async function main() {
           agentVersion: 'audit-1.0.0',
           map: 'rp_audit',
           gamemode: 'DarkRP',
-          metrics: { cpuPercent: 12, ramMb: 512, players: 2, maxPlayers: 32, fps: 60, tickrate: 66, uptimeSec: 120, luaErrors: 0 },
+          metrics: { cpuPercent: 12, ramMb: 512, players: 3, maxPlayers: 32, fps: 60, tickrate: 66, uptimeSec: 120, luaErrors: 0 },
         },
       }),
     );
@@ -282,6 +287,7 @@ async function main() {
           players: [
             { steamId: '76561198000000001', name: 'Audit Alpha', job: 'Citoyen', ping: 24, money: 500, health: 100, position: { x: 120, y: -80, z: 0 }, isStaff: false },
             { steamId: '76561198000000002', name: 'Audit Bravo', job: 'Police', ping: 31, money: 900, health: 85, position: { x: -40, y: 160, z: 0 }, isStaff: true },
+            { steamId: steamIdValue, name: 'Audit Steam Player', job: 'Citoyen', ping: 28, money: 100, health: 100, position: { x: 10, y: 20, z: 0 }, isStaff: false },
           ],
         },
       }),
@@ -395,6 +401,128 @@ async function main() {
       [201],
     );
     const rewardId = rewardCatalog?.data?.reward?.id;
+    const itemRewardCatalog = await check('rewards', 'creation prime objet', () =>
+      request('/rewards/catalog', {
+        method: 'POST',
+        body: {
+          name: `Audit objet ${stamp}`,
+          description: 'Prime objet audit local',
+          kind: 'ITEM',
+          itemClass: 'weapon_pistol',
+          quantity: 3,
+          enabled: true,
+        },
+      }),
+      [201],
+    );
+    const itemRewardId = itemRewardCatalog?.data?.reward?.id;
+    const vehicleRewardCatalog = await check('rewards', 'creation prime vehicule', () =>
+      request('/rewards/catalog', {
+        method: 'POST',
+        body: {
+          name: `Audit vehicule ${stamp}`,
+          description: 'Prime vehicule audit local',
+          kind: 'VEHICLE',
+          itemClass: 'prop_vehicle_jeep',
+          quantity: 1,
+          enabled: true,
+        },
+      }),
+      [201],
+    );
+    const vehicleRewardId = vehicleRewardCatalog?.data?.reward?.id;
+    await check('rewards', 'creation objet sans classe refusee', () =>
+      request('/rewards/catalog', {
+        method: 'POST',
+        body: { name: `Audit objet invalide ${stamp}`, kind: 'ITEM', quantity: 1 },
+      }),
+      [400],
+    );
+    await check('rewards', 'creation vehicule avec montant refusee', () =>
+      request('/rewards/catalog', {
+        method: 'POST',
+        body: { name: `Audit vehicule invalide ${stamp}`, kind: 'VEHICLE', itemClass: 'prop_vehicle_jeep', amount: 500 },
+      }),
+      [400],
+    );
+    const switchRewardCatalog = await check('rewards', 'creation prime pour changement de type', () =>
+      request('/rewards/catalog', {
+        method: 'POST',
+        body: {
+          kind: 'MONEY',
+          name: `Audit transition ${stamp}`,
+          description: '',
+          amount: 500,
+          enabled: true,
+        },
+      }),
+      [201],
+    );
+    const switchRewardId = switchRewardCatalog?.data?.reward?.id;
+    if (switchRewardId) {
+      await check('rewards', 'changement type argent vers objet', async () => {
+        const r = await request(`/rewards/catalog/${switchRewardId}`, {
+          method: 'PATCH',
+          body: {
+            kind: 'ITEM',
+            name: `Audit transition ${stamp}`,
+            description: '',
+            itemClass: 'weapon_pistol',
+            quantity: 2,
+            enabled: true,
+          },
+        });
+        const ok =
+          r.status === 200 &&
+          r.data?.reward?.kind === 'ITEM' &&
+          r.data?.reward?.itemClass === 'weapon_pistol' &&
+          r.data?.reward?.quantity === 2 &&
+          r.data?.reward?.amount === 0;
+        return { ...r, status: ok ? 200 : 500 };
+      });
+      await check('rewards', 'changement type objet vers vehicule', async () => {
+        const r = await request(`/rewards/catalog/${switchRewardId}`, {
+          method: 'PATCH',
+          body: {
+            kind: 'VEHICLE',
+            name: `Audit transition ${stamp}`,
+            description: '',
+            itemClass: 'prop_vehicle_jeep',
+            quantity: 1,
+            enabled: true,
+          },
+        });
+        const ok =
+          r.status === 200 &&
+          r.data?.reward?.kind === 'VEHICLE' &&
+          r.data?.reward?.itemClass === 'prop_vehicle_jeep' &&
+          r.data?.reward?.quantity === 1 &&
+          r.data?.reward?.amount === 0;
+        return { ...r, status: ok ? 200 : 500 };
+      });
+      await check('rewards', 'changement type vehicule vers argent', async () => {
+        const r = await request(`/rewards/catalog/${switchRewardId}`, {
+          method: 'PATCH',
+          body: {
+            kind: 'MONEY',
+            name: `Audit transition ${stamp}`,
+            description: '',
+            amount: 750,
+            enabled: true,
+          },
+        });
+        const ok =
+          r.status === 200 &&
+          r.data?.reward?.kind === 'MONEY' &&
+          r.data?.reward?.itemClass === null &&
+          r.data?.reward?.quantity === 1 &&
+          r.data?.reward?.amount === 750;
+        return { ...r, status: ok ? 200 : 500 };
+      });
+      await check('rewards', 'suppression prime changement de type', () =>
+        request(`/rewards/catalog/${switchRewardId}`, { method: 'DELETE' }),
+      );
+    }
     await check('rewards', 'commande GIVE_MONEY refusee par endpoint generique', () =>
       request(`/servers/${serverId}/commands`, {
         method: 'POST',
@@ -402,9 +530,26 @@ async function main() {
       }),
       [400],
     );
-    if (rewardId) {
+    await check('rewards', 'commande GIVE_ITEM refusee par endpoint generique', () =>
+      request(`/servers/${serverId}/commands`, {
+        method: 'POST',
+        body: { type: 'GIVE_ITEM', payload: { grantId: 'audit', steamId: '76561198000000001', itemClass: 'weapon_pistol', quantity: 1, reason: 'audit' } },
+      }),
+      [400],
+    );
+    await check('rewards', 'commande GIVE_VEHICLE refusee par endpoint generique', () =>
+      request(`/servers/${serverId}/commands`, {
+        method: 'POST',
+        body: { type: 'GIVE_VEHICLE', payload: { grantId: 'audit', steamId: '76561198000000001', itemClass: 'prop_vehicle_jeep', quantity: 1, reason: 'audit' } },
+      }),
+      [400],
+    );
+    if (rewardId && itemRewardId && vehicleRewardId) {
       await check('rewards', 'modification prime catalogue', () =>
         request(`/rewards/catalog/${rewardId}`, { method: 'PATCH', body: { amount: 2000, enabled: true } }),
+      );
+      await check('rewards', 'modification prime objet', () =>
+        request(`/rewards/catalog/${itemRewardId}`, { method: 'PATCH', body: { quantity: 2, enabled: true } }),
       );
       await check('rewards', 'attribution refusee joueur hors ligne', () =>
         request('/rewards/grants', {
@@ -421,22 +566,67 @@ async function main() {
         [201],
       );
       const rewardGrantId = rewardGrant?.data?.grant?.id;
-      if (rewardGrantId) {
+      const itemGrant = await check('rewards', 'attribution objet joueur connecte', () =>
+        request('/rewards/grants', {
+          method: 'POST',
+          body: { rewardId: itemRewardId, steamId: '76561198000000001', serverId, reason: 'Audit objet local' },
+        }),
+        [201],
+      );
+      const itemGrantId = itemGrant?.data?.grant?.id;
+      const vehicleGrant = await check('rewards', 'attribution vehicule joueur connecte', () =>
+        request('/rewards/grants', {
+          method: 'POST',
+          body: { rewardId: vehicleRewardId, steamId: '76561198000000001', serverId, reason: 'Audit vehicule local' },
+        }),
+        [201],
+      );
+      const vehicleGrantId = vehicleGrant?.data?.grant?.id;
+      if (rewardGrantId && itemGrantId && vehicleGrantId) {
         const rewardCommands = await drainAgentCommands(serverId, agentToken, 'rewards');
-        await check('rewards', 'commande agent GIVE_MONEY livree', () =>
+        await check('rewards', 'commandes agent GIVE_MONEY, GIVE_ITEM et GIVE_VEHICLE livrees', () =>
           Promise.resolve({
-            status: rewardCommands.some((command) => command.type === 'give_money') ? 200 : 500,
+            status:
+              rewardCommands.some((command) => command.type === 'give_money') &&
+              rewardCommands.some((command) => command.type === 'give_item') &&
+              rewardCommands.some((command) => command.type === 'give_vehicle')
+                ? 200
+                : 500,
             text: `commandes=${rewardCommands.length}`,
           }),
         );
-        await check('rewards', 'statut recompense termine apres agent', async () => {
+        await check('rewards', 'statuts recompenses termines apres agent', async () => {
           const r = await request('/rewards');
-          const grant = (r.data?.grants ?? []).find((entry) => entry.id === rewardGrantId);
-          const ok = r.status === 200 && grant?.status === 'COMPLETED' && grant?.amount === 2000;
-          return { ...r, status: ok ? 200 : 500, text: `statut=${grant?.status ?? 'absent'}` };
+          const money = (r.data?.grants ?? []).find((entry) => entry.id === rewardGrantId);
+          const item = (r.data?.grants ?? []).find((entry) => entry.id === itemGrantId);
+          const vehicle = (r.data?.grants ?? []).find((entry) => entry.id === vehicleGrantId);
+          const ok =
+            r.status === 200 &&
+            money?.status === 'COMPLETED' &&
+            money?.kind === 'MONEY' &&
+            money?.amount === 2000 &&
+            item?.status === 'COMPLETED' &&
+            item?.kind === 'ITEM' &&
+            item?.itemClass === 'weapon_pistol' &&
+            item?.quantity === 2 &&
+            item?.amount === 0 &&
+            vehicle?.status === 'COMPLETED' &&
+            vehicle?.kind === 'VEHICLE' &&
+            vehicle?.itemClass === 'prop_vehicle_jeep' &&
+            vehicle?.quantity === 1 &&
+            vehicle?.amount === 0 &&
+            (r.data?.stats?.completedItems ?? 0) >= 1 &&
+            (r.data?.stats?.completedVehicles ?? 0) >= 1;
+          return {
+            ...r,
+            status: ok ? 200 : 500,
+            text: `argent=${money?.status ?? 'absent'},objet=${item?.status ?? 'absent'},vehicule=${vehicle?.status ?? 'absent'}`,
+          };
         });
       }
       await check('rewards', 'suppression prime catalogue', () => request(`/rewards/catalog/${rewardId}`, { method: 'DELETE' }));
+      await check('rewards', 'suppression prime objet', () => request(`/rewards/catalog/${itemRewardId}`, { method: 'DELETE' }));
+      await check('rewards', 'suppression prime vehicule', () => request(`/rewards/catalog/${vehicleRewardId}`, { method: 'DELETE' }));
     }
 
     await check('economy', 'classes de richesse et anomalies', async () => {
@@ -2364,6 +2554,255 @@ async function main() {
       await check('goals', 'suppression objectif inexistant refusee', () =>
         request(`/goals/${goalId}`, { method: 'DELETE' }),
         [404],
+      );
+    }
+
+    const steamName = `Audit Steam ${stamp}`;
+    const steamNameUpdated = `${steamName} maj`;
+    const steamNotes = 'Note interne audit Steam';
+    const steamNotesUpdated = 'Note audit Steam modifiee';
+    await check('steam-accounts', 'lecture comptes steam refusee sans session', async () => {
+      const r = await fetch(`${API}/steam-accounts`);
+      return { status: r.status === 401 ? 200 : 500, text: `HTTP ${r.status}` };
+    });
+    await check('steam-accounts', 'ecriture comptes steam refusee sans session', async () => {
+      const r = await fetch(`${API}/steam-accounts`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ steamId: steamIdValue, displayName: 'Sans session' }),
+      });
+      return { status: r.status === 401 ? 200 : 500, text: `HTTP ${r.status}` };
+    });
+    await check('steam-accounts', 'filtre scope invalide refuse', () => request('/steam-accounts?scope=inconnu'), [400]);
+    await check('steam-accounts', 'espace joueur protege sans session', async () => {
+      const r = await fetch(`${API}/player-auth/me`);
+      return { status: r.status === 401 ? 200 : 500, text: `HTTP ${r.status}` };
+    });
+    await check('steam-accounts', 'OpenAPI expose les routes espace joueur', async () => {
+      const r = await fetch(`${API}/openapi.json`).then((response) => response.json()).catch(() => null);
+      const ok =
+        Boolean(r?.paths?.['/api/player-auth/steam/login']) &&
+        Boolean(r?.paths?.['/api/player-auth/steam/callback']) &&
+        Boolean(r?.paths?.['/api/player-auth/me']) &&
+        Boolean(r?.paths?.['/api/player-auth/logout']);
+      return { status: ok ? 200 : 500, text: ok ? 'routes presentes' : 'routes absentes' };
+    });
+    await check('steam-accounts', 'connexion Steam OpenID initiee avec cookie d’etat', async () => {
+      const r = await fetch(`${API}/player-auth/steam/login?returnTo=%2Fcompte`, { redirect: 'manual' });
+      const location = r.headers.get('location') ?? '';
+      const setCookies = r.headers.getSetCookie?.() ?? [];
+      const stateCookie = setCookies.some(
+        (item) => item.startsWith('rc_psteam=') && /HttpOnly/i.test(item) && /SameSite=Lax/i.test(item),
+      );
+      const ok =
+        r.status === 302 &&
+        location.includes('openid.mode=checkid_setup') &&
+        location.includes('openid.return_to=') &&
+        location.includes('identifier_select') &&
+        stateCookie;
+      return { status: ok ? 200 : 500, text: `HTTP ${r.status}` };
+    });
+    await check('steam-accounts', 'steamid hors plage refuse', () =>
+      request('/steam-accounts', {
+        method: 'POST',
+        body: { steamId: '76561197960265727', displayName: 'Audit Steam Hors Plage' },
+      }),
+      [400],
+    );
+    await check('steam-accounts', 'creation pseudo court refuse', () =>
+      request('/steam-accounts', {
+        method: 'POST',
+        body: { steamId: steamIdValue, displayName: 'ab' },
+      }),
+      [400],
+    );
+    await check('steam-accounts', 'creation statut fourni refuse', () =>
+      request('/steam-accounts', {
+        method: 'POST',
+        body: { steamId: steamIdValue, displayName: steamName, status: 'SUSPENDED' },
+      }),
+      [400],
+    );
+    await check('steam-accounts', 'creation champ supplementaire refuse', () =>
+      request('/steam-accounts', {
+        method: 'POST',
+        body: { steamId: steamIdValue, displayName: steamName, extra: true },
+      }),
+      [400],
+    );
+    const steamCreate = await check('steam-accounts', 'creation compte steam', () =>
+      request('/steam-accounts', {
+        method: 'POST',
+        body: { steamId: ` ${steamIdValue} `, displayName: ` ${steamName} `, notes: ` ${steamNotes} ` },
+      }),
+      [201],
+    );
+    const steamAccountId = steamCreate?.data?.account?.id;
+    if (steamAccountId) {
+      await check('steam-accounts', 'creation compte steam auditee', async () => {
+        const r = await request('/audit?action=steam-account.created&limit=10');
+        const entry = (r.data?.entries ?? []).find((item) => item.targetId === steamAccountId);
+        const ok =
+          r.status === 200 &&
+          entry?.metadata?.displayName === steamName &&
+          entry?.metadata?.status === 'ACTIVE' &&
+          entry?.metadata?.steamId32 === steamId32Value &&
+          entry?.metadata?.notes === steamNotes &&
+          entry?.metadata?.steamId === undefined;
+        return { ...r, status: ok ? 200 : 500, text: ok ? 'audit present' : 'audit absent' };
+      });
+      await check('steam-accounts', 'compte steam present avec identifiants derives et dossier lie', async () => {
+        const r = await request(`/steam-accounts?scope=active&q=${encodeURIComponent(steamName)}`);
+        const account = (r.data?.accounts ?? []).find((item) => item.id === steamAccountId);
+        const ok =
+          r.status === 200 &&
+          account?.steamId === steamIdValue &&
+          account?.steamId32 === steamId32Value &&
+          account?.profileUrl === `https://steamcommunity.com/profiles/${steamIdValue}` &&
+          account?.displayName === steamName &&
+          account?.status === 'ACTIVE' &&
+          account?.statusLabel === 'Actif' &&
+          account?.notes === steamNotes &&
+          account?.linkedPlayer?.name === 'Audit Steam Player' &&
+          (account?.lastLoginAt === null || typeof account?.lastLoginAt === 'string') &&
+          typeof account?.createdByLabel === 'string' &&
+          (r.data?.stats?.total ?? 0) >= 1 &&
+          (r.data?.stats?.active ?? 0) >= 1 &&
+          (r.data?.stats?.linked ?? 0) >= 1;
+        return { ...r, status: ok ? 200 : 500, text: ok ? 'compte conforme' : JSON.stringify(account ?? null) };
+      });
+      await check('steam-accounts', 'doublon steamid refuse', () =>
+        request('/steam-accounts', {
+          method: 'POST',
+          body: { steamId: steamIdValue, displayName: 'Audit Steam Doublon' },
+        }),
+        [409],
+      );
+      await check('steam-accounts', 'modification compte steam et audit avant/apres', async () => {
+        const updated = await request(`/steam-accounts/${steamAccountId}`, {
+          method: 'PATCH',
+          body: { displayName: steamNameUpdated, status: 'SUSPENDED', notes: ` ${steamNotesUpdated} ` },
+        });
+        const audit = await request('/audit?action=steam-account.updated&limit=10');
+        const entry = (audit.data?.entries ?? []).find((item) => item.targetId === steamAccountId);
+        const account = updated.data?.account;
+        const changed = Array.isArray(entry?.metadata?.changedFields) ? entry.metadata.changedFields : [];
+        const ok =
+          updated.status === 200 &&
+          account?.displayName === steamNameUpdated &&
+          account?.status === 'SUSPENDED' &&
+          account?.statusLabel === 'Suspendu' &&
+          account?.notes === steamNotesUpdated &&
+          ['displayName', 'notes', 'status'].every((field) => changed.includes(field)) &&
+          entry.metadata.before?.displayName === steamName &&
+          entry.metadata.before?.status === 'ACTIVE' &&
+          entry.metadata.before?.notes === steamNotes &&
+          entry.metadata.after?.displayName === steamNameUpdated &&
+          entry.metadata.after?.status === 'SUSPENDED' &&
+          entry.metadata.after?.notes === steamNotesUpdated &&
+          entry.metadata.steamId32 === steamId32Value &&
+          entry.metadata.steamId === undefined;
+        return { ...updated, status: ok ? 200 : 500, text: ok ? 'avant/apres conformes' : JSON.stringify(entry?.metadata ?? null) };
+      });
+      await check('steam-accounts', 'modification identique sans audit', async () => {
+        const before = await request('/audit?action=steam-account.updated&limit=1');
+        const beforeId = (before.data?.entries ?? [])[0]?.id;
+        const same = await request(`/steam-accounts/${steamAccountId}`, {
+          method: 'PATCH',
+          body: { status: 'suspended' },
+        });
+        const after = await request('/audit?action=steam-account.updated&limit=1');
+        const ok = same.status === 200 && (after.data?.entries ?? [])[0]?.id === beforeId;
+        return { ...same, status: ok ? 200 : 500, text: ok ? 'aucun nouvel audit' : 'audit modifie' };
+      });
+      await check('steam-accounts', 'filtre suspendu inclut le compte', async () => {
+        const r = await request(`/steam-accounts?scope=suspended&q=${encodeURIComponent(steamNameUpdated)}`);
+        const found = (r.data?.accounts ?? []).some((item) => item.id === steamAccountId);
+        return { ...r, status: r.status === 200 && found ? 200 : 500 };
+      });
+      await check('steam-accounts', 'filtre actif exclut le compte suspendu', async () => {
+        const r = await request(`/steam-accounts?scope=active&q=${encodeURIComponent(steamNameUpdated)}`);
+        const absent = !(r.data?.accounts ?? []).some((item) => item.id === steamAccountId);
+        return { ...r, status: r.status === 200 && absent ? 200 : 500 };
+      });
+      await check('steam-accounts', 'steamid non modifiable refuse', () =>
+        request(`/steam-accounts/${steamAccountId}`, {
+          method: 'PATCH',
+          body: { steamId: '76561198000000002' },
+        }),
+        [400],
+      );
+      await check('steam-accounts', 'statut invalide refuse', () =>
+        request(`/steam-accounts/${steamAccountId}`, { method: 'PATCH', body: { status: 'BROKEN' } }),
+        [400],
+      );
+      await check('steam-accounts', 'notes trop longues refusees', () =>
+        request(`/steam-accounts/${steamAccountId}`, {
+          method: 'PATCH',
+          body: { notes: 'x'.repeat(1001) },
+        }),
+        [400],
+      );
+      await check('steam-accounts', 'suppression compte steam', () =>
+        request(`/steam-accounts/${steamAccountId}`, { method: 'DELETE' }),
+      );
+      await check('steam-accounts', 'suppression compte steam auditee', async () => {
+        const r = await request('/audit?action=steam-account.deleted&limit=10');
+        const entry = (r.data?.entries ?? []).find((item) => item.targetId === steamAccountId);
+        const ok =
+          r.status === 200 &&
+          entry?.metadata?.displayName === steamNameUpdated &&
+          entry?.metadata?.status === 'SUSPENDED' &&
+          entry?.metadata?.steamId32 === steamId32Value;
+        return { ...r, status: ok ? 200 : 500, text: ok ? 'audit present' : 'audit absent' };
+      });
+      await check('steam-accounts', 'compte steam supprime absent', async () => {
+        const r = await request(`/steam-accounts?q=${steamIdValue}`);
+        const absent = !(r.data?.accounts ?? []).some((item) => item.id === steamAccountId);
+        return { ...r, status: r.status === 200 && absent ? 200 : 500 };
+      });
+      await check('steam-accounts', 'suppression compte steam inexistant refusee', () =>
+        request(`/steam-accounts/${steamAccountId}`, { method: 'DELETE' }),
+        [404],
+      );
+    }
+    const comptePage = staticPageFor('/compte');
+    note('steam-accounts', 'page portail joueur /compte exportee', fs.existsSync(comptePage), comptePage);
+
+    const blockedSteam = await check('steam-accounts', 'creation compte suspendu pour recompense', () =>
+      request('/steam-accounts', {
+        method: 'POST',
+        body: { steamId: steamIdValue, displayName: `Audit Steam Bloque ${stamp}` },
+      }),
+      [201],
+    );
+    const blockedSteamId = blockedSteam?.data?.account?.id;
+    if (blockedSteamId) {
+      await check('steam-accounts', 'passage compte suspendu', () =>
+        request(`/steam-accounts/${blockedSteamId}`, { method: 'PATCH', body: { status: 'SUSPENDED' } }),
+      );
+      const blockedReward = await check('steam-accounts', 'creation prime pour compte suspendu', () =>
+        request('/rewards/catalog', {
+          method: 'POST',
+          body: { name: `Audit prime suspendue ${stamp}`, description: 'Prime audit compte suspendu', amount: 100 },
+        }),
+        [201],
+      );
+      const blockedRewardId = blockedReward?.data?.reward?.id;
+      if (blockedRewardId) {
+        await check('steam-accounts', 'recompense refusee pour compte suspendu', () =>
+          request('/rewards/grants', {
+            method: 'POST',
+            body: { rewardId: blockedRewardId, steamId: steamIdValue, serverId, reason: 'Audit compte suspendu' },
+          }),
+          [400],
+        );
+        await check('steam-accounts', 'suppression prime compte suspendu', () =>
+          request(`/rewards/catalog/${blockedRewardId}`, { method: 'DELETE' }),
+        );
+      }
+      await check('steam-accounts', 'suppression compte suspendu', () =>
+        request(`/steam-accounts/${blockedSteamId}`, { method: 'DELETE' }),
       );
     }
 

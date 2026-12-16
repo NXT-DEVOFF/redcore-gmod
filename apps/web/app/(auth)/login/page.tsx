@@ -195,6 +195,9 @@ export default function LoginPage(): React.ReactElement {
           </form>
 
           <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[10.5px] text-faint">
+            <Link href="/compte" className="font-medium text-accent-bright hover:text-ink">
+              Espace joueur (Steam)
+            </Link>
             <Link href="/pricing" className="hover:text-muted">Tarifs</Link>
             <Link href="/legal/cgu" className="hover:text-muted">CGU/CGV</Link>
             <Link href="/legal/confidentialite" className="hover:text-muted">Confidentialité</Link>

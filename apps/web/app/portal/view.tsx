@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Activity, CalendarDays, Megaphone, Pin, RefreshCw, Server, Users, Wrench } from 'lucide-react';
+import { Activity, CalendarDays, LogIn, Megaphone, Pin, RefreshCw, Server, Users, Wrench } from 'lucide-react';
 import { PublicFooter, PublicHeader } from '@/components/public-chrome';
 import { Badge, Button, Card, EmptyState, InlineNotice, LoadingBlock } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -70,9 +70,17 @@ export default function PortalView(): React.ReactElement {
               Les compteurs viennent des agents connectés : aucune donnée n’est simulée.
             </p>
           </div>
-          <Button size="sm" variant="ghost" onClick={() => void data.reload(true)}>
-            <RefreshCw className="h-3.5 w-3.5" /> Actualiser
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="/compte"
+              className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-accent/40 bg-accent-soft px-3 text-[12.5px] font-medium text-accent-bright transition-colors hover:bg-accent/15"
+            >
+              <LogIn className="h-3.5 w-3.5" /> Espace joueur
+            </a>
+            <Button size="sm" variant="ghost" onClick={() => void data.reload(true)}>
+              <RefreshCw className="h-3.5 w-3.5" /> Actualiser
+            </Button>
+          </div>
         </div>
 
         {data.error ? (

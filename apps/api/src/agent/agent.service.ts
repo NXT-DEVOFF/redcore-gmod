@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import type { LivePlayer } from '@redcore/shared';
+import { parseSteamAccountId, type LivePlayer } from '@redcore/shared';
 import { AutomationsService } from '../automations/automations.service';
 import { LiveStateService } from '../common/live-state.service';
 import type { AgentContext } from '../common/types';
@@ -157,7 +157,7 @@ export class AgentService {
         const created = await this.prisma.player.create({
           data: {
             steamId: player.steamId,
-            steamId32: steamIdTo32(player.steamId),
+            steamId32: parseSteamAccountId(player.steamId)?.steamId32 ?? null,
             name: player.name,
             lastServerId: agent.id,
             lastSeenAt: now,
@@ -397,7 +397,7 @@ export class AgentService {
       dto.error ?? null,
     );
 
-    if (command.type === 'GIVE_MONEY') {
+    if (command.type === 'GIVE_MONEY' || command.type === 'GIVE_ITEM' || command.type === 'GIVE_VEHICLE') {
       const payload = command.payload;
       const grantId =
         payload && typeof payload === 'object' && !Array.isArray(payload) && typeof payload.grantId === 'string'
@@ -456,16 +456,5 @@ export class AgentService {
         expiresAt: sanction.expiresAt ? sanction.expiresAt.toISOString() : null,
       })),
     };
-  }
-}
-
-/** Convertit un SteamID64 en SteamID32 (formule publique Valve). */
-export function steamIdTo32(steamId64: string): string | null {
-  try {
-    const base = BigInt(steamId64) - 76561197960265728n;
-    if (base < 0n) return null;
-    return base.toString();
-  } catch {
-    return null;
   }
 }

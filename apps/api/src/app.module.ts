@@ -41,6 +41,8 @@ import { KnowledgeModule } from './knowledge/knowledge.module';
 import { RecruitmentModule } from './recruitment/recruitment.module';
 import { PlanningModule } from './planning/planning.module';
 import { GoalsModule } from './goals/goals.module';
+import { SteamAccountsModule } from './steam-accounts/steam-accounts.module';
+import { PlayerAuthModule } from './player-auth/player-auth.module';
 import { PterodactylModule } from './pterodactyl/pterodactyl.module';
 import { PatchNotesModule } from './patch-notes/patch-notes.module';
 import { RealtimeModule } from './realtime/realtime.module';
@@ -91,6 +93,8 @@ import { UsersModule } from './users/users.module';
     RecruitmentModule,
     PlanningModule,
     GoalsModule,
+    SteamAccountsModule,
+    PlayerAuthModule,
     AgentModule,
     AnalyticsModule,
     AutomationsModule,

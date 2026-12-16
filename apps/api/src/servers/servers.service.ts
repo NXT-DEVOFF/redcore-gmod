@@ -19,7 +19,7 @@ import type { ConsoleCommandDto, CreateServerDto, PowerDto, UpdateServerDto } fr
 const STEAM_ID_64 = /^\d{17}$/;
 
 // Seules ces actions joueur passent par /servers/:id/commands. Les commandes
-// internes (GIVE_MONEY, LUA, SYNC_SANCTIONS, CONSOLE) ont leurs propres
+// internes (GIVE_MONEY, GIVE_ITEM, GIVE_VEHICLE, LUA, SYNC_SANCTIONS, CONSOLE) ont leurs propres
 // endpoints et permissions.
 const PLAYER_COMMAND_TYPES: readonly AgentCommandType[] = [
   'KICK',

@@ -1,6 +1,8 @@
 import { config as loadDotenv } from 'dotenv';
 import { resolve } from 'node:path';
 import { Logger } from '@nestjs/common';
+import { PLAYER_STEAM_OPENID_ENDPOINT } from '@redcore/shared';
+import { normalizeHttpBaseUrl } from '../common/http';
 
 /**
  * Charge et valide la configuration au demarrage.
@@ -111,6 +113,28 @@ if (!/^mysql:\/\//i.test(databaseUrl)) {
 
 const appOrigin = readOrigin('APP_ORIGIN', 'http://localhost:3000');
 
+const DEFAULT_STEAM_OPENID_ENDPOINT = PLAYER_STEAM_OPENID_ENDPOINT;
+
+/**
+ * Endpoint OpenID utilise pour la verification serveur a serveur. En production,
+ * seul l'endpoint officiel Steam est accepte ; une surcharge locale (faux
+ * fournisseur) est tolerée uniquement hors production pour les tests.
+ */
+function readSteamOpenIdEndpoint(): string {
+  const raw = readOptional('STEAM_OPENID_ENDPOINT');
+  if (!raw) return DEFAULT_STEAM_OPENID_ENDPOINT;
+  if (isProd) {
+    return fail("STEAM_OPENID_ENDPOINT est interdit en production : l'endpoint Steam officiel est obligatoire.");
+  }
+  try {
+    return normalizeHttpBaseUrl(raw);
+  } catch (error) {
+    return fail(
+      `STEAM_OPENID_ENDPOINT invalide (${error instanceof Error ? error.message : 'URL refusee'}).`,
+    );
+  }
+}
+
 if (isProd && appOrigin.startsWith('http://')) {
   logger.warn(
     'APP_ORIGIN utilise http en production : placez REDCORE derriere HTTPS avant la mise en service.',
@@ -146,6 +170,8 @@ export const env = Object.freeze({
   encryptionKey,
   accessTtlSec: readInt('JWT_ACCESS_TTL', 900),
   refreshTtlSec: readInt('JWT_REFRESH_TTL', 604_800),
+  playerSessionTtlSec: readInt('PLAYER_SESSION_TTL', 604_800),
+  steamOpenIdEndpoint: readSteamOpenIdEndpoint(),
   consoleRetentionDays: readInt('CONSOLE_RETENTION_DAYS', 14),
   metricsRetentionDays: readInt('METRICS_RETENTION_DAYS', 30),
   agentOfflineAfterSec: readInt('AGENT_OFFLINE_AFTER_SEC', 90),

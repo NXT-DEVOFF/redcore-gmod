@@ -1,6 +1,9 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { hasPermission } from '@redcore/shared';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import type { AuthUser } from '../common/types';
 import { PlayersService } from './players.service';
 
 @ApiTags('players')
@@ -29,7 +32,7 @@ export class PlayersController {
 
   @Get(':id')
   @RequirePermissions('players.view')
-  async detail(@Param('id') id: string) {
-    return this.players.detail(id);
+  async detail(@Param('id') id: string, @CurrentUser() actor: AuthUser) {
+    return this.players.detail(id, hasPermission(actor.permissions, 'steam-accounts.view'));
   }
 }

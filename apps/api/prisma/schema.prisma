@@ -331,6 +331,8 @@ enum AgentCommandType {
   SET_JOB
   SYNC_SANCTIONS
   GIVE_MONEY
+  GIVE_ITEM
+  GIVE_VEHICLE
 }
 
 enum AgentCommandStatus {
@@ -997,30 +999,44 @@ enum RewardGrantStatus {
   FAILED
 }
 
-/// Catalogue de primes reutilisables (montant en monnaie en jeu).
+enum RewardKind {
+  MONEY
+  ITEM
+  VEHICLE
+}
+
+/// Catalogue de primes reutilisables : argent, objet (arme/SWEP) ou vehicule.
 model Reward {
-  id          String   @id @default(cuid())
-  name        String   @db.VarChar(80)
-  description String?  @db.VarChar(400)
-  amount      Int
-  enabled     Boolean  @default(true)
-  createdById String?  @db.VarChar(32)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id          String     @id @default(cuid())
+  name        String     @db.VarChar(80)
+  description String?    @db.VarChar(400)
+  kind        RewardKind @default(MONEY)
+  amount      Int        @default(0)
+  itemClass   String?    @db.VarChar(80)
+  quantity    Int        @default(1)
+  enabled     Boolean    @default(true)
+  createdById String?    @db.VarChar(32)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
 
   grants RewardGrant[]
 
   @@index([enabled])
+  @@index([kind])
   @@index([createdAt])
 }
 
 /// Attribution d'une recompense a un joueur. Le statut reflete l'accuse de
-/// l'agent (commande GIVE_MONEY) et conserve un instantane du catalogue.
+/// l'agent (GIVE_MONEY, GIVE_ITEM ou GIVE_VEHICLE) et conserve un instantane
+/// du catalogue.
 model RewardGrant {
   id             String            @id @default(cuid())
   rewardId       String?
   rewardName     String            @db.VarChar(80)
-  amount         Int
+  kind           RewardKind        @default(MONEY)
+  amount         Int               @default(0)
+  itemClass      String?           @db.VarChar(80)
+  quantity       Int               @default(1)
   steamId        String            @db.VarChar(20)
   playerName     String            @db.VarChar(120)
   serverId       String?           @db.VarChar(32)
@@ -1037,6 +1053,7 @@ model RewardGrant {
   reward Reward? @relation(fields: [rewardId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
+  @@index([kind, createdAt])
   @@index([steamId, createdAt])
   @@index([rewardId])
   @@index([createdAt])
@@ -1342,6 +1359,57 @@ model TeamGoal {
 
   @@index([status, dueDate])
   @@index([updatedAt])
+}
+
+// ============================================================
+// COMPTES JOUEURS STEAM (Phase 8)
+// ============================================================
+
+enum SteamAccountStatus {
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+
+/// Registre staff des comptes joueurs Steam. Le SteamID64 est l'identite
+/// unique et immuable ; le SteamID32 et l'URL de profil sont derives.
+model SteamAccount {
+  id             String             @id @default(cuid())
+  steamId        String             @unique @db.VarChar(17)
+  steamId32      String             @unique @db.VarChar(10)
+  displayName    String             @db.VarChar(120)
+  status         SteamAccountStatus @default(ACTIVE)
+  notes          String?            @db.Text
+  createdById    String?            @db.VarChar(32)
+  createdByLabel String             @db.VarChar(190)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  lastLoginAt    DateTime?
+
+  authSessions PlayerAuthSession[]
+
+  @@index([status])
+  @@index([displayName])
+  @@index([updatedAt])
+}
+
+/// Session dédiée à l'espace joueur authentifié via Steam OpenID.
+/// Le jeton de cookie n'est jamais stocké en clair : seule son empreinte SHA-256 l'est.
+model PlayerAuthSession {
+  id             String       @id @default(cuid())
+  steamAccountId String
+  tokenHash      String       @unique @db.VarChar(64)
+  ip             String?      @db.VarChar(64)
+  userAgent      String?      @db.VarChar(512)
+  createdAt      DateTime     @default(now())
+  lastUsedAt     DateTime     @default(now())
+  expiresAt      DateTime
+  revokedAt      DateTime?
+
+  steamAccount SteamAccount @relation(fields: [steamAccountId], references: [id], onDelete: Cascade)
+
+  @@index([steamAccountId, revokedAt])
+  @@index([expiresAt])
 }
 
 // ============================================================

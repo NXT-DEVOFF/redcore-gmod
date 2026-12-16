@@ -47,7 +47,7 @@ export class RewardsController {
 
   @Post('grants')
   @RequirePermissions('rewards.manage')
-  @ApiOperation({ summary: 'Attribue une prime a un joueur connecte via une commande agent GIVE_MONEY' })
+  @ApiOperation({ summary: 'Attribue une prime (argent, objet ou vehicule) a un joueur connecte via une commande agent' })
   async grant(@Body() dto: CreateRewardGrantDto, @CurrentUser() actor: AuthUser) {
     const grant = await this.rewards.grantReward(dto, actor);
     return { grant };

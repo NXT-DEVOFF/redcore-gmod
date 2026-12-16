@@ -9,10 +9,15 @@ import {
   REWARD_AMOUNT_MAX,
   REWARD_AMOUNT_MIN,
   REWARD_DESCRIPTION_MAX,
+  REWARD_ITEM_CLASS_MAX,
+  REWARD_ITEM_CLASS_REGEX,
+  REWARD_ITEM_QUANTITY_MAX,
+  REWARD_ITEM_QUANTITY_MIN,
   REWARD_NAME_MAX,
   REWARD_NAME_MIN,
   REWARD_REASON_MAX,
   type RewardGrantStatus,
+  type RewardKind,
 } from '@redcore/shared';
 import { AuditService } from '../common/audit.service';
 import { LiveStateService } from '../common/live-state.service';
@@ -24,7 +29,10 @@ export interface RewardView {
   id: string;
   name: string;
   description: string | null;
+  kind: RewardKind;
   amount: number;
+  itemClass: string | null;
+  quantity: number;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
@@ -34,7 +42,10 @@ export interface RewardGrantView {
   id: string;
   rewardId: string | null;
   rewardName: string;
+  kind: RewardKind;
   amount: number;
+  itemClass: string | null;
+  quantity: number;
   steamId: string;
   playerName: string;
   serverId: string | null;
@@ -66,13 +77,15 @@ export interface RewardsOverview {
     completed: number;
     failed: number;
     completedAmount: number;
+    completedItems: number;
+    completedVehicles: number;
   };
 }
 
 /**
- * Recompenses en jeu : catalogue de primes et attribution controlee via une
- * commande agent GIVE_MONEY. L'argent n'est modifie en jeu que lorsque l'agent
- * du serveur cible accuse la commande ; le statut est alors COMPLETED ou FAILED.
+ * Recompenses en jeu : catalogue de primes (argent, objet ou vehicule) et
+ * attribution controlee via une commande agent. Le statut n'est COMPLETED
+ * qu'apres l'accuse de l'agent du serveur cible.
  */
 @Injectable()
 export class RewardsService {
@@ -83,14 +96,32 @@ export class RewardsService {
   ) {}
 
   async overview(): Promise<RewardsOverview> {
-    const [rewards, grants, totalGrants, pending, completed, failed, completedSum] = await Promise.all([
+    const [
+      rewards,
+      grants,
+      totalGrants,
+      pending,
+      completed,
+      failed,
+      completedSum,
+      completedItemsSum,
+      completedVehicles,
+    ] = await Promise.all([
       this.prisma.reward.findMany({ orderBy: [{ enabled: 'desc' }, { name: 'asc' }] }),
       this.prisma.rewardGrant.findMany({ orderBy: { createdAt: 'desc' }, take: 80 }),
       this.prisma.rewardGrant.count(),
       this.prisma.rewardGrant.count({ where: { status: 'PENDING' } }),
       this.prisma.rewardGrant.count({ where: { status: 'COMPLETED' } }),
       this.prisma.rewardGrant.count({ where: { status: 'FAILED' } }),
-      this.prisma.rewardGrant.aggregate({ where: { status: 'COMPLETED' }, _sum: { amount: true } }),
+      this.prisma.rewardGrant.aggregate({
+        where: { status: 'COMPLETED', kind: 'MONEY' },
+        _sum: { amount: true },
+      }),
+      this.prisma.rewardGrant.aggregate({
+        where: { status: 'COMPLETED', kind: 'ITEM' },
+        _sum: { quantity: true },
+      }),
+      this.prisma.rewardGrant.count({ where: { status: 'COMPLETED', kind: 'VEHICLE' } }),
     ]);
     const onlineServerIds = this.liveState.onlineAgents();
     const onlineServers = onlineServerIds.length
@@ -125,6 +156,8 @@ export class RewardsService {
         completed,
         failed,
         completedAmount: completedSum._sum.amount ?? 0,
+        completedItems: completedItemsSum._sum.quantity ?? 0,
+        completedVehicles,
       },
     };
   }
@@ -132,12 +165,18 @@ export class RewardsService {
   async createReward(input: CreateRewardDto, actor: AuthUser): Promise<RewardView> {
     const name = this.cleanName(input.name);
     const description = this.cleanDescription(input.description ?? null);
-    const amount = this.cleanAmount(input.amount);
+    const kind = input.kind ?? 'MONEY';
+    const itemClass = this.cleanItemClass(input.itemClass ?? null, kind);
+    const quantity = this.cleanQuantity(input.quantity, kind);
+    const amount = this.cleanAmountForKind(input.amount, kind);
     const reward = await this.prisma.reward.create({
       data: {
         name,
         description,
+        kind,
         amount,
+        itemClass,
+        quantity,
         enabled: input.enabled ?? true,
         createdById: actor.id,
       },
@@ -148,7 +187,14 @@ export class RewardsService {
       action: 'reward.catalog.created',
       targetType: 'reward',
       targetId: reward.id,
-      metadata: { name: reward.name, amount: reward.amount, enabled: reward.enabled },
+      metadata: {
+        name: reward.name,
+        kind: reward.kind,
+        amount: reward.amount,
+        itemClass: reward.itemClass,
+        quantity: reward.quantity,
+        enabled: reward.enabled,
+      },
     });
     return this.toView(reward);
   }
@@ -158,11 +204,23 @@ export class RewardsService {
     if (!existing) {
       throw new NotFoundException({ code: 'REWARD_NOT_FOUND', message: 'Recompense introuvable.' });
     }
-    const data: Prisma.RewardUpdateInput = {};
+    const nextKind = input.kind ?? existing.kind;
+    const sameKind = nextKind === existing.kind;
+    const rawItemClass =
+      input.itemClass !== undefined ? input.itemClass : sameKind ? existing.itemClass : null;
+    const rawQuantity =
+      input.quantity !== undefined ? input.quantity : sameKind ? existing.quantity : undefined;
+    const rawAmount =
+      input.amount !== undefined ? input.amount : sameKind ? existing.amount : undefined;
+    const itemClass = this.cleanItemClass(rawItemClass, nextKind);
+    const quantity = this.cleanQuantity(rawQuantity, nextKind);
+    const amount = this.cleanAmountForKind(rawAmount, nextKind);
+
+    const data: Prisma.RewardUpdateInput = { kind: nextKind, itemClass, quantity, amount };
     if (input.name !== undefined) data.name = this.cleanName(input.name);
     if (input.description !== undefined) data.description = this.cleanDescription(input.description);
-    if (input.amount !== undefined) data.amount = this.cleanAmount(input.amount);
     if (input.enabled !== undefined) data.enabled = input.enabled;
+
     const reward = await this.prisma.reward.update({ where: { id: existing.id }, data });
     await this.audit.log({
       actorId: actor.id,
@@ -170,13 +228,23 @@ export class RewardsService {
       action: 'reward.catalog.updated',
       targetType: 'reward',
       targetId: reward.id,
-      metadata: { name: reward.name, amount: reward.amount, enabled: reward.enabled },
+      metadata: {
+        name: reward.name,
+        kind: reward.kind,
+        amount: reward.amount,
+        itemClass: reward.itemClass,
+        quantity: reward.quantity,
+        enabled: reward.enabled,
+      },
     });
     return this.toView(reward);
   }
 
   async deleteReward(id: string, actor: AuthUser): Promise<{ success: true; id: string }> {
-    const existing = await this.prisma.reward.findUnique({ where: { id }, select: { id: true, name: true } });
+    const existing = await this.prisma.reward.findUnique({
+      where: { id },
+      select: { id: true, name: true, kind: true, itemClass: true, quantity: true, amount: true },
+    });
     if (!existing) {
       throw new NotFoundException({ code: 'REWARD_NOT_FOUND', message: 'Recompense introuvable.' });
     }
@@ -187,7 +255,13 @@ export class RewardsService {
       action: 'reward.catalog.deleted',
       targetType: 'reward',
       targetId: existing.id,
-      metadata: { name: existing.name },
+      metadata: {
+        name: existing.name,
+        kind: existing.kind,
+        itemClass: existing.itemClass,
+        quantity: existing.quantity,
+        amount: existing.amount,
+      },
     });
     return { success: true, id: existing.id };
   }
@@ -201,6 +275,12 @@ export class RewardsService {
       throw new BadRequestException({
         code: 'REWARD_DISABLED',
         message: 'Cette recompense est desactivee.',
+      });
+    }
+    if (reward.kind !== 'MONEY' && !reward.itemClass) {
+      throw new BadRequestException({
+        code: 'REWARD_ITEM_CLASS_MISSING',
+        message: 'Cette recompense ne contient aucune classe GMod.',
       });
     }
     const server = await this.prisma.gameServer.findUnique({
@@ -223,18 +303,33 @@ export class RewardsService {
         message: 'Le joueur doit etre connecte sur le serveur choisi pour recevoir la recompense.',
       });
     }
+    const steamAccount = await this.prisma.steamAccount.findUnique({
+      where: { steamId: input.steamId },
+      select: { status: true },
+    });
+    if (steamAccount && steamAccount.status !== 'ACTIVE') {
+      throw new BadRequestException({
+        code: 'STEAM_ACCOUNT_INACTIVE',
+        message: 'Le compte joueur Steam est suspendu ou desactive : recompense refusee.',
+      });
+    }
 
     const reason = this.cleanReason(input.reason);
     const actorLabel = (actor.displayName.trim() || actor.email).slice(0, 190);
     const playerName = (target.name || input.steamId).slice(0, 120);
     const commandReason = `${reward.name} : ${reason}`.slice(0, REWARD_REASON_MAX);
+    const commandType =
+      reward.kind === 'MONEY' ? 'GIVE_MONEY' : reward.kind === 'ITEM' ? 'GIVE_ITEM' : 'GIVE_VEHICLE';
 
     const created = await this.prisma.$transaction(async (tx) => {
       const grant = await tx.rewardGrant.create({
         data: {
           rewardId: reward.id,
           rewardName: reward.name,
+          kind: reward.kind,
           amount: reward.amount,
+          itemClass: reward.itemClass,
+          quantity: reward.quantity,
           steamId: input.steamId,
           playerName,
           serverId: server.id,
@@ -244,16 +339,26 @@ export class RewardsService {
           grantedByLabel: actorLabel,
         },
       });
+      const payload =
+        reward.kind === 'MONEY'
+          ? {
+              grantId: grant.id,
+              steamId: input.steamId,
+              amount: reward.amount,
+              reason: commandReason,
+            }
+          : {
+              grantId: grant.id,
+              steamId: input.steamId,
+              itemClass: reward.itemClass,
+              quantity: reward.quantity,
+              reason: commandReason,
+            };
       const command = await tx.agentCommand.create({
         data: {
           serverId: server.id,
-          type: 'GIVE_MONEY',
-          payload: {
-            grantId: grant.id,
-            steamId: input.steamId,
-            amount: reward.amount,
-            reason: commandReason,
-          } as Prisma.InputJsonValue,
+          type: commandType,
+          payload: payload as Prisma.InputJsonValue,
           requestedById: actor.id,
         },
       });
@@ -272,7 +377,10 @@ export class RewardsService {
       metadata: {
         rewardId: reward.id,
         rewardName: reward.name,
+        kind: reward.kind,
         amount: reward.amount,
+        itemClass: reward.itemClass,
+        quantity: reward.quantity,
         steamId: input.steamId,
         playerName,
         serverId: server.id,
@@ -306,14 +414,95 @@ export class RewardsService {
     return description || null;
   }
 
-  private cleanAmount(value: number): number {
-    if (!Number.isInteger(value) || value < REWARD_AMOUNT_MIN || value > REWARD_AMOUNT_MAX) {
+  private cleanAmount(value: number | undefined): number {
+    if (
+      value === undefined ||
+      !Number.isInteger(value) ||
+      value < REWARD_AMOUNT_MIN ||
+      value > REWARD_AMOUNT_MAX
+    ) {
       throw new BadRequestException({
         code: 'REWARD_AMOUNT_INVALID',
         message: `Le montant doit etre un entier entre ${REWARD_AMOUNT_MIN} et ${REWARD_AMOUNT_MAX}.`,
       });
     }
     return value;
+  }
+
+  private cleanAmountForKind(value: number | undefined, kind: RewardKind): number {
+    if (kind !== 'MONEY') {
+      if (value !== undefined && value !== 0) {
+        throw new BadRequestException({
+          code: 'REWARD_AMOUNT_NOT_ALLOWED',
+          message: 'Une recompense en objet ou vehicule ne doit pas avoir de montant.',
+        });
+      }
+      return 0;
+    }
+    return this.cleanAmount(value);
+  }
+
+  private cleanItemClass(value: string | null, kind: RewardKind): string | null {
+    if (kind === 'MONEY') {
+      if (value !== null && value.trim() !== '') {
+        throw new BadRequestException({
+          code: 'REWARD_ITEM_CLASS_NOT_ALLOWED',
+          message: 'Une recompense en argent ne doit pas avoir de classe GMod.',
+        });
+      }
+      return null;
+    }
+    if (typeof value !== 'string') {
+      throw new BadRequestException({
+        code: 'REWARD_ITEM_CLASS_REQUIRED',
+        message: 'La classe GMod est obligatoire pour un objet ou un vehicule.',
+      });
+    }
+    const itemClass = value.trim();
+    if (
+      itemClass.length === 0 ||
+      itemClass.length > REWARD_ITEM_CLASS_MAX ||
+      !REWARD_ITEM_CLASS_REGEX.test(itemClass)
+    ) {
+      throw new BadRequestException({
+        code: 'REWARD_ITEM_CLASS_INVALID',
+        message: `Classe GMod invalide : ${REWARD_ITEM_CLASS_MAX} caracteres maximum, lettres, chiffres, tirets et underscores.`,
+      });
+    }
+    return itemClass;
+  }
+
+  private cleanQuantity(value: number | undefined, kind: RewardKind): number {
+    if (kind === 'MONEY') {
+      if (value !== undefined && value !== 1) {
+        throw new BadRequestException({
+          code: 'REWARD_QUANTITY_NOT_ALLOWED',
+          message: 'Une recompense en argent ne doit pas avoir de quantite.',
+        });
+      }
+      return 1;
+    }
+    if (kind === 'VEHICLE') {
+      if (value !== undefined && value !== 1) {
+        throw new BadRequestException({
+          code: 'REWARD_VEHICLE_QUANTITY_INVALID',
+          message: 'Un vehicule se remet toujours a l’unite.',
+        });
+      }
+      return 1;
+    }
+    const quantity = value ?? 1;
+    if (
+      !Number.isInteger(quantity) ||
+      quantity < REWARD_ITEM_QUANTITY_MIN ||
+      quantity > REWARD_ITEM_QUANTITY_MAX
+    ) {
+      throw new BadRequestException({
+        code: 'REWARD_QUANTITY_INVALID',
+        message: `La quantite doit etre un entier entre ${REWARD_ITEM_QUANTITY_MIN} et ${REWARD_ITEM_QUANTITY_MAX}.`,
+      });
+    }
+    return quantity;
   }
 
   private cleanReason(value: string): string {
@@ -332,7 +521,10 @@ export class RewardsService {
       id: reward.id,
       name: reward.name,
       description: reward.description,
+      kind: reward.kind,
       amount: reward.amount,
+      itemClass: reward.itemClass,
+      quantity: reward.quantity,
       enabled: reward.enabled,
       createdAt: reward.createdAt.toISOString(),
       updatedAt: reward.updatedAt.toISOString(),
@@ -344,7 +536,10 @@ export class RewardsService {
       id: grant.id,
       rewardId: grant.rewardId,
       rewardName: grant.rewardName,
+      kind: grant.kind,
       amount: grant.amount,
+      itemClass: grant.itemClass,
+      quantity: grant.quantity,
       steamId: grant.steamId,
       playerName: grant.playerName,
       serverId: grant.serverId,

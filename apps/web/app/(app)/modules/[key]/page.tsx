@@ -27,6 +27,7 @@ const DEDICATED_ROUTES = new Set([
   'backups',
   'discord',
   'portal',
+  'steam-accounts',
   'appeals',
   'rewards',
   'reports',

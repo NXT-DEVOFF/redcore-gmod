@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import type { LivePlayer } from '@redcore/shared';
+import type { LivePlayer, PlayerSteamAccountSummary } from '@redcore/shared';
 import { LiveStateService } from '../common/live-state.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -71,13 +71,13 @@ export class PlayersService {
     };
   }
 
-  async detail(id: string) {
+  async detail(id: string, includeSteamAccount = false) {
     const player = await this.prisma.player.findUnique({ where: { id } });
     if (!player) {
       throw new NotFoundException({ code: 'PLAYER_NOT_FOUND', message: 'Joueur introuvable.' });
     }
 
-    const [identities, sessions, jobStats, sanctions] = await Promise.all([
+    const [identities, sessions, jobStats, sanctions, steamAccount] = await Promise.all([
       this.prisma.playerIdentity.findMany({
         where: { playerId: id },
         orderBy: { lastSeenAt: 'desc' },
@@ -98,6 +98,9 @@ export class PlayersService {
         orderBy: { createdAt: 'desc' },
         take: 25,
       }),
+      includeSteamAccount
+        ? this.prisma.steamAccount.findUnique({ where: { steamId: player.steamId } })
+        : Promise.resolve(null),
     ]);
 
     const serverIds = [...new Set(sessions.map((session) => session.serverId))];
@@ -108,6 +111,14 @@ export class PlayersService {
     const serverNames = new Map(servers.map((server) => [server.id, server.name]));
 
     const live = (await this.liveIndex()).get(player.steamId) ?? null;
+    const steamSummary: PlayerSteamAccountSummary | null = steamAccount
+      ? {
+          id: steamAccount.id,
+          steamId: steamAccount.steamId,
+          displayName: steamAccount.displayName,
+          status: steamAccount.status,
+        }
+      : null;
 
     return {
       player: {
@@ -139,6 +150,7 @@ export class PlayersService {
         durationSec: session.durationSec,
       })),
       jobStats: jobStats.map((stat) => ({ job: stat.job, seconds: stat.seconds })),
+      steamAccount: steamSummary,
       sanctions: sanctions.map((sanction) => ({
         id: sanction.id,
         type: sanction.type,

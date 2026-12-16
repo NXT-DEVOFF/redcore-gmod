@@ -162,11 +162,14 @@ export class MaintenanceService implements OnModuleInit {
     const positionsCutoff = new Date(now - 30 * 86_400_000);
     const economyCutoff = new Date(now - 180 * 86_400_000);
 
-    const [consoleDeleted, metricsDeleted, sessionsDeleted, commandsDeleted, notificationsDeleted, loginAttemptsDeleted, positionsDeleted, economyDeleted] =
+    const [consoleDeleted, metricsDeleted, sessionsDeleted, playerSessionsDeleted, commandsDeleted, notificationsDeleted, loginAttemptsDeleted, positionsDeleted, economyDeleted] =
       await Promise.all([
         this.prisma.consoleLog.deleteMany({ where: { createdAt: { lt: consoleCutoff } } }),
         this.prisma.serverMetric.deleteMany({ where: { createdAt: { lt: metricsCutoff } } }),
         this.prisma.session.deleteMany({
+          where: { OR: [{ expiresAt: { lt: sessionCutoff } }, { revokedAt: { lt: sessionCutoff } }] },
+        }),
+        this.prisma.playerAuthSession.deleteMany({
           where: { OR: [{ expiresAt: { lt: sessionCutoff } }, { revokedAt: { lt: sessionCutoff } }] },
         }),
         this.prisma.agentCommand.deleteMany({
@@ -181,7 +184,7 @@ export class MaintenanceService implements OnModuleInit {
       ]);
 
     this.logger.log(
-      `Retention appliquee : ${consoleDeleted.count} logs, ${metricsDeleted.count} metriques, ${sessionsDeleted.count} sessions, ${commandsDeleted.count} commandes, ${notificationsDeleted.count} notifications, ${loginAttemptsDeleted.count} tentatives de connexion, ${positionsDeleted.count} positions, ${economyDeleted.count} transactions.`,
+      `Retention appliquee : ${consoleDeleted.count} logs, ${metricsDeleted.count} metriques, ${sessionsDeleted.count} sessions, ${playerSessionsDeleted.count} sessions joueur, ${commandsDeleted.count} commandes, ${notificationsDeleted.count} notifications, ${loginAttemptsDeleted.count} tentatives de connexion, ${positionsDeleted.count} positions, ${economyDeleted.count} transactions.`,
     );
   }
 }

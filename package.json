@@ -17,6 +17,8 @@
     "build": "npm run build --workspace @redcore/shared && npm run build --workspace @redcore/api && npm run build --workspace @redcore/web",
     "typecheck": "npm run typecheck --workspace @redcore/shared && npm run typecheck --workspace @redcore/api && npm run typecheck --workspace @redcore/web",
     "test": "npm run build --workspace @redcore/shared && node --test packages/shared/test/shared.test.mjs",
+    "audit:steam": "node scripts/audit-steam-accounts.mjs",
+    "audit:player-auth": "node scripts/audit-player-auth.mjs",
     "smoke:prod": "node scripts/smoke-production.mjs",
     "deploy:package": "node scripts/deploy-production.mjs package",
     "deploy:prod": "node scripts/deploy-production.mjs deploy",

@@ -6,8 +6,15 @@ import {
   REWARD_AMOUNT_MAX,
   REWARD_AMOUNT_MIN,
   REWARD_DESCRIPTION_MAX,
+  REWARD_ITEM_CLASS_MAX,
+  REWARD_ITEM_CLASS_REGEX,
+  REWARD_ITEM_QUANTITY_MAX,
+  REWARD_ITEM_QUANTITY_MIN,
+  REWARD_KINDS,
+  REWARD_KIND_LABELS,
   REWARD_NAME_MAX,
   REWARD_REASON_MAX,
+  type RewardKind,
 } from '@redcore/shared';
 import { api, errorMessage } from '@/lib/api';
 import { formatDateTime, formatNumber } from '@/lib/format';
@@ -35,7 +42,10 @@ interface RewardItem {
   id: string;
   name: string;
   description: string | null;
+  kind: RewardKind;
   amount: number;
+  itemClass: string | null;
+  quantity: number;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
@@ -45,7 +55,10 @@ interface RewardGrantItem {
   id: string;
   rewardId: string | null;
   rewardName: string;
+  kind: RewardKind;
   amount: number;
+  itemClass: string | null;
+  quantity: number;
   steamId: string;
   playerName: string;
   serverId: string | null;
@@ -77,12 +90,29 @@ interface RewardsData {
     completed: number;
     failed: number;
     completedAmount: number;
+    completedItems: number;
+    completedVehicles: number;
   };
 }
 
-const EMPTY_CATALOG_FORM = { name: '', description: '', amount: '', enabled: true };
+const EMPTY_CATALOG_FORM = {
+  kind: 'MONEY' as RewardKind,
+  name: '',
+  description: '',
+  amount: '',
+  itemClass: '',
+  quantity: '1',
+  enabled: true,
+};
 
 const playerKeyOf = (player: OnlinePlayer): string => `${player.serverId}:${player.steamId}`;
+
+function rewardValueLabel(
+  reward: Pick<RewardItem, 'kind' | 'amount' | 'itemClass' | 'quantity'>,
+): string {
+  if (reward.kind === 'MONEY') return `${formatNumber(reward.amount)} $`;
+  return `${reward.itemClass ?? '—'} × ${reward.quantity}`;
+}
 
 const STATUS_META: Record<RewardGrantItem['status'], { label: string; tone: 'warning' | 'success' | 'danger' }> = {
   PENDING: { label: 'En attente', tone: 'warning' },
@@ -118,30 +148,55 @@ export default function RewardsPage(): React.ReactElement {
   const startEditReward = (reward: RewardItem) => {
     setEditingId(reward.id);
     setCatalogForm({
+      kind: reward.kind,
       name: reward.name,
       description: reward.description ?? '',
       amount: String(reward.amount),
+      itemClass: reward.itemClass ?? '',
+      quantity: String(reward.quantity),
       enabled: reward.enabled,
     });
     setCatalogOpen(true);
   };
 
+  const kind = catalogForm.kind;
   const rawAmount = catalogForm.amount.trim();
   const parsedAmount = /^\d+$/.test(rawAmount) ? Number(rawAmount) : Number.NaN;
   const amountValid =
-    Number.isInteger(parsedAmount) && parsedAmount >= REWARD_AMOUNT_MIN && parsedAmount <= REWARD_AMOUNT_MAX;
-  const canSubmitCatalog = catalogForm.name.trim().length >= 2 && amountValid;
+    kind !== 'MONEY' ||
+    (Number.isInteger(parsedAmount) && parsedAmount >= REWARD_AMOUNT_MIN && parsedAmount <= REWARD_AMOUNT_MAX);
+  const itemClass = catalogForm.itemClass.trim();
+  const itemClassValid =
+    kind === 'MONEY' ||
+    (itemClass.length > 0 &&
+      itemClass.length <= REWARD_ITEM_CLASS_MAX &&
+      REWARD_ITEM_CLASS_REGEX.test(itemClass));
+  const rawQuantity = catalogForm.quantity.trim();
+  const parsedQuantity = /^\d+$/.test(rawQuantity) ? Number(rawQuantity) : Number.NaN;
+  const quantityValid =
+    kind === 'MONEY' ||
+    (kind === 'VEHICLE'
+      ? parsedQuantity === 1
+      : Number.isInteger(parsedQuantity) &&
+        parsedQuantity >= REWARD_ITEM_QUANTITY_MIN &&
+        parsedQuantity <= REWARD_ITEM_QUANTITY_MAX);
+  const canSubmitCatalog =
+    catalogForm.name.trim().length >= 2 && amountValid && itemClassValid && quantityValid;
 
   const submitCatalog = async () => {
     if (!canSubmitCatalog) return;
     setCatalogSaving(true);
     try {
-      const payload = {
+      const base = {
+        kind,
         name: catalogForm.name.trim(),
         description: catalogForm.description.trim(),
-        amount: parsedAmount,
         enabled: catalogForm.enabled,
       };
+      const payload =
+        kind === 'MONEY'
+          ? { ...base, amount: parsedAmount }
+          : { ...base, itemClass, quantity: kind === 'VEHICLE' ? 1 : parsedQuantity };
       await api(editingId ? `/rewards/catalog/${editingId}` : '/rewards/catalog', {
         method: editingId ? 'PATCH' : 'POST',
         body: JSON.stringify(payload),
@@ -230,7 +285,7 @@ export default function RewardsPage(): React.ReactElement {
             <Gift className="h-5 w-5 text-accent-bright" /> Récompenses
           </h1>
           <p className="mt-0.5 text-[12px] text-faint">
-            Primes en argent en jeu attribuées à un joueur connecté via l’agent du serveur.
+            Primes en argent, objets et véhicules attribuées à un joueur connecté via l’agent du serveur.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -278,14 +333,14 @@ export default function RewardsPage(): React.ReactElement {
             <StatCard
               label="Catalogue"
               value={`${data.data?.stats.enabledRewards ?? 0} / ${data.data?.stats.rewards ?? 0}`}
-              hint={`${data.data?.stats.grants ?? 0} attribution(s) au total`}
+              hint={`${data.data?.stats.grants ?? 0} attribution(s) · ${data.data?.stats.completedItems ?? 0} objet(s) · ${data.data?.stats.completedVehicles ?? 0} véhicule(s)`}
             />
           </div>
 
           <Card>
             <CardHeader
               title="Catalogue de primes"
-              subtitle="Chaque prime fixe un montant en monnaie en jeu (DarkRP addMoney). Une prime désactivée ne peut plus être attribuée."
+              subtitle="Chaque prime fixe un type (argent, objet ou véhicule) et ses paramètres. Une prime désactivée ne peut plus être attribuée."
             />
             {rewards.length === 0 ? (
               <EmptyState
@@ -305,7 +360,8 @@ export default function RewardsPage(): React.ReactElement {
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <p className="text-[12.5px] font-medium text-ink">{reward.name}</p>
-                          <Badge tone="accent">{formatNumber(reward.amount)} $</Badge>
+                          <Badge tone="accent">{REWARD_KIND_LABELS[reward.kind]}</Badge>
+                          <Badge tone="accent">{rewardValueLabel(reward)}</Badge>
                           {!reward.enabled ? <Badge tone="muted">Désactivée</Badge> : null}
                         </div>
                         {reward.description ? (
@@ -335,7 +391,7 @@ export default function RewardsPage(): React.ReactElement {
           <Card>
             <CardHeader
               title="Attributions récentes"
-              subtitle="Le statut reflète l’accusé de l’agent (commande GIVE_MONEY). Seuls les joueurs connectés peuvent recevoir une prime."
+              subtitle="Le statut reflète l’accusé de l’agent (GIVE_MONEY, GIVE_ITEM ou GIVE_VEHICLE). Seuls les joueurs connectés peuvent recevoir une prime."
             />
             {grants.length === 0 ? (
               <EmptyState
@@ -359,7 +415,8 @@ export default function RewardsPage(): React.ReactElement {
                             </Badge>
                           </div>
                           <p className="mt-1 text-[11.5px] text-muted">
-                            {grant.rewardName} · <span className="font-medium text-accent-bright">{formatNumber(grant.amount)} $</span>
+                            {grant.rewardName} · <Badge tone="muted">{REWARD_KIND_LABELS[grant.kind]}</Badge>{' '}
+                            <span className="font-medium text-accent-bright">{rewardValueLabel(grant)}</span>
                             {grant.serverName ? ` · ${grant.serverName}` : ''}
                           </p>
                           <p className="mt-1 text-[11.5px] leading-relaxed text-muted">{grant.reason}</p>
@@ -386,7 +443,7 @@ export default function RewardsPage(): React.ReactElement {
         open={catalogOpen}
         onClose={() => setCatalogOpen(false)}
         title={editingId ? 'Modifier la prime' : 'Nouvelle prime'}
-        description="Le montant est exprimé en monnaie en jeu et distribué par l’agent."
+        description="Choisissez le type de prime et ses paramètres. L’agent du serveur applique la récompense."
         footer={
           <>
             <Button size="sm" variant="ghost" onClick={() => setCatalogOpen(false)}>
@@ -399,6 +456,25 @@ export default function RewardsPage(): React.ReactElement {
         }
       >
         <div className="space-y-3">
+          <Field label="Type de récompense" required>
+            <Select
+              value={catalogForm.kind}
+              onChange={(event) => {
+                const nextKind = event.target.value as RewardKind;
+                setCatalogForm({
+                  ...catalogForm,
+                  kind: nextKind,
+                  quantity: nextKind === 'VEHICLE' ? '1' : catalogForm.quantity,
+                });
+              }}
+            >
+              {REWARD_KINDS.map((value) => (
+                <option key={value} value={value}>
+                  {REWARD_KIND_LABELS[value]}
+                </option>
+              ))}
+            </Select>
+          </Field>
           <Field label="Nom" required>
             <Input
               value={catalogForm.name}
@@ -415,17 +491,55 @@ export default function RewardsPage(): React.ReactElement {
               onChange={(event) => setCatalogForm({ ...catalogForm, description: event.target.value })}
             />
           </Field>
-          <Field label="Montant en jeu ($)" required hint={`Entier entre ${formatNumber(REWARD_AMOUNT_MIN)} et ${formatNumber(REWARD_AMOUNT_MAX)}.`}>
-            <Input
-              type="number"
-              min={REWARD_AMOUNT_MIN}
-              max={REWARD_AMOUNT_MAX}
-              step={1}
-              value={catalogForm.amount}
-              onChange={(event) => setCatalogForm({ ...catalogForm, amount: event.target.value })}
-              placeholder="5000"
-            />
-          </Field>
+          {kind === 'MONEY' ? (
+            <Field label="Montant en jeu ($)" required hint={`Entier entre ${formatNumber(REWARD_AMOUNT_MIN)} et ${formatNumber(REWARD_AMOUNT_MAX)}.`}>
+              <Input
+                type="number"
+                min={REWARD_AMOUNT_MIN}
+                max={REWARD_AMOUNT_MAX}
+                step={1}
+                value={catalogForm.amount}
+                onChange={(event) => setCatalogForm({ ...catalogForm, amount: event.target.value })}
+                placeholder="5000"
+              />
+            </Field>
+          ) : (
+            <>
+              <Field
+                label={kind === 'ITEM' ? 'Classe GMod de l’objet' : 'Classe GMod du véhicule'}
+                required
+                hint={`${REWARD_ITEM_CLASS_MAX} caractères max : lettres, chiffres, tirets et underscores.`}
+              >
+                <Input
+                  value={catalogForm.itemClass}
+                  maxLength={REWARD_ITEM_CLASS_MAX}
+                  onChange={(event) => setCatalogForm({ ...catalogForm, itemClass: event.target.value })}
+                  placeholder={kind === 'ITEM' ? 'weapon_pistol' : 'prop_vehicle_jeep'}
+                />
+              </Field>
+              {kind === 'ITEM' ? (
+                <Field
+                  label="Quantité"
+                  required
+                  hint={`Entier entre ${REWARD_ITEM_QUANTITY_MIN} et ${REWARD_ITEM_QUANTITY_MAX}.`}
+                >
+                  <Input
+                    type="number"
+                    min={REWARD_ITEM_QUANTITY_MIN}
+                    max={REWARD_ITEM_QUANTITY_MAX}
+                    step={1}
+                    value={catalogForm.quantity}
+                    onChange={(event) => setCatalogForm({ ...catalogForm, quantity: event.target.value })}
+                    placeholder="1"
+                  />
+                </Field>
+              ) : (
+                <InlineNotice tone="info">
+                  Un véhicule est toujours remis à l’unité. Le joueur y monte automatiquement après le spawn.
+                </InlineNotice>
+              )}
+            </>
+          )}
           <div className="flex items-center rounded-lg border border-line bg-base/30 px-3 py-2">
             <Switch
               checked={catalogForm.enabled}
@@ -465,7 +579,7 @@ export default function RewardsPage(): React.ReactElement {
               {enabledRewards.length === 0 ? <option value="">Aucune prime active</option> : null}
               {enabledRewards.map((reward) => (
                 <option key={reward.id} value={reward.id}>
-                  {reward.name} — {formatNumber(reward.amount)} $
+                  {reward.name} — {REWARD_KIND_LABELS[reward.kind]} {rewardValueLabel(reward)}
                 </option>
               ))}
             </Select>

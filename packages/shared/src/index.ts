@@ -20,3 +20,5 @@ export * from './knowledge';
 export * from './recruitment';
 export * from './planning';
 export * from './goals';
+export * from './steam-accounts';
+export * from './player-auth';

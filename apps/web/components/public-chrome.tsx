@@ -30,6 +30,9 @@ export function PublicHeader(): React.ReactElement {
           <Link href="/portal" className="rounded-lg px-3 py-2 text-[12px] text-muted hover:bg-raised hover:text-ink">
             Portail
           </Link>
+          <Link href="/compte" className="rounded-lg px-3 py-2 text-[12px] text-muted hover:bg-raised hover:text-ink">
+            Espace joueur
+          </Link>
           <Link href="/pricing" className="rounded-lg px-3 py-2 text-[12px] text-muted hover:bg-raised hover:text-ink">
             Tarifs
           </Link>
@@ -76,6 +79,7 @@ export function PublicFooter(): React.ReactElement {
         </p>
         <nav aria-label="Liens légaux" className="flex flex-wrap gap-x-4 gap-y-2">
           <Link href="/portal" className="hover:text-muted">Portail joueur</Link>
+          <Link href="/compte" className="hover:text-muted">Espace joueur</Link>
           <Link href="/legal/mentions-legales" className="hover:text-muted">Mentions légales</Link>
           <Link href="/legal/cgu" className="hover:text-muted">CGU / CGV</Link>
           <Link href="/legal/confidentialite" className="hover:text-muted">Confidentialité</Link>

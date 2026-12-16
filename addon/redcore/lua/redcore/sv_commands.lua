@@ -125,6 +125,71 @@ function RC.ExecuteCommand(command)
         return true, string.format("Recompense de %d$ appliquee a %s.", amount, target:Nick())
     end
 
+    if kind == "give_item" then
+        local class = text(payload.itemClass, 80)
+        if not class or not string.match(class, "^[%w_%-]+$") then
+            return false, "Classe d'objet invalide."
+        end
+        local quantity = tonumber(payload.quantity)
+        if not (isnumber(quantity) and quantity >= 1 and quantity <= 10 and quantity == math.floor(quantity)) then
+            return false, "Quantite d'objets invalide."
+        end
+        if not weapons.GetStored(class) then
+            return false, "Classe d'objet inconnue (arme/SWEP attendue) : " .. class
+        end
+        local given = 0
+        for _ = 1, quantity do
+            local givenOk, weapon = pcall(function()
+                return target:Give(class)
+            end)
+            if not givenOk or not IsValid(weapon) then
+                local detail = not givenOk and (" Erreur : " .. tostring(weapon)) or ""
+                return false, string.format("Attribution interrompue : %d/%d objet(s) remis.%s", given, quantity, detail)
+            end
+            given = given + 1
+        end
+        local label = text(payload.reason, 200) or "Recompense"
+        target:ChatPrint(string.format("[REDCORE] Recompense recue : %s (%dx %s)", label, quantity, class))
+        RC.QueueConsole(string.format("Recompense de %dx %s a %s (%s).", quantity, class, target:Nick(), label), "AGENT")
+        return true, string.format("%d objet(s) %s remis a %s.", quantity, class, target:Nick())
+    end
+
+    if kind == "give_vehicle" then
+        local class = text(payload.itemClass, 80)
+        if not class or not string.match(class, "^[%w_%-]+$") then
+            return false, "Classe de vehicule invalide."
+        end
+        local vehicles = list.Get("Vehicles") or {}
+        if not scripted_ents.GetStored(class) and not vehicles[class] then
+            return false, "Classe de vehicule inconnue : " .. class
+        end
+        local vehicle = ents.Create(class)
+        if not IsValid(vehicle) then
+            return false, "Creation du vehicule impossible : " .. class
+        end
+        vehicle:SetPos(target:GetPos() + target:GetForward() * 140 + Vector(0, 0, 24))
+        vehicle:SetAngles(Angle(0, target:EyeAngles().y, 0))
+        local spawned, spawnError = pcall(function()
+            vehicle:Spawn()
+        end)
+        if not spawned or not IsValid(vehicle) then
+            if IsValid(vehicle) then vehicle:Remove() end
+            return false, "Spawn du vehicule refuse : " .. tostring(spawnError)
+        end
+        vehicle:Activate()
+        local entered, enterResult = pcall(function()
+            return target:EnterVehicle(vehicle)
+        end)
+        if not entered or not enterResult or not IsValid(vehicle) then
+            if IsValid(vehicle) then vehicle:Remove() end
+            return false, "Entree dans le vehicule impossible : " .. tostring(enterResult)
+        end
+        local label = text(payload.reason, 200) or "Recompense"
+        target:ChatPrint(string.format("[REDCORE] Recompense recue : %s (%s)", label, class))
+        RC.QueueConsole(string.format("Vehicule %s remis a %s (%s).", class, target:Nick(), label), "AGENT")
+        return true, string.format("Vehicule %s remis a %s.", class, target:Nick())
+    end
+
     if kind == "kick" then
         local reason = text(payload.reason, 200) or "Decision administrative"
         target:Kick("REDCORE — " .. reason)

@@ -15,6 +15,7 @@ export function Modal({
   children,
   footer,
   wide,
+  closeDisabled = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -23,12 +24,15 @@ export function Modal({
   children: React.ReactNode;
   footer?: React.ReactNode;
   wide?: boolean;
+  closeDisabled?: boolean;
 }): React.ReactElement | null {
   const [mounted, setMounted] = React.useState(false);
   const dialogRef = React.useRef<HTMLDivElement>(null);
   const previousFocusRef = React.useRef<HTMLElement | null>(null);
   const onCloseRef = React.useRef(onClose);
+  const closeDisabledRef = React.useRef(closeDisabled);
   onCloseRef.current = onClose;
+  closeDisabledRef.current = closeDisabled;
   const titleId = React.useId();
   const descriptionId = React.useId();
 
@@ -52,7 +56,7 @@ export function Modal({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onCloseRef.current();
+        if (!closeDisabledRef.current) onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !dialog) return;
@@ -96,7 +100,9 @@ export function Modal({
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:p-8">
       <div
         className="fixed inset-0 bg-black/70 backdrop-blur-[2px] rc-animate-fade"
-        onClick={onClose}
+        onClick={() => {
+          if (!closeDisabledRef.current) onClose();
+        }}
         aria-hidden
       />
       <div
@@ -125,8 +131,9 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
+            disabled={closeDisabled}
             aria-label="Fermer"
-            className="rounded-md p-1 text-faint transition-colors hover:bg-raised hover:text-ink"
+            className="rounded-md p-1 text-faint transition-colors hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
           >
             <X className="h-4 w-4" />
           </button>

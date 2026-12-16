@@ -69,7 +69,12 @@ export async function api<T>(path: string, init: RequestInit = {}, allowRetry = 
     throw new ApiError(0, 'NETWORK_ERROR', 'Serveur injoignable. Verifiez que l’API REDCORE est demarree.');
   }
 
-  if (response.status === 401 && allowRetry && !path.startsWith('/auth/')) {
+  if (
+    response.status === 401 &&
+    allowRetry &&
+    !path.startsWith('/auth/') &&
+    !path.startsWith('/player-auth/')
+  ) {
     const refreshed = await refreshSession();
     if (refreshed) return api<T>(path, init, false);
   }
