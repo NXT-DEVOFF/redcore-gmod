@@ -25,6 +25,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Generate Prisma client
+        env:
+          DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/redcore
+        run: npm run prisma:generate
+
       - name: Shared tests
         run: npm test
 
