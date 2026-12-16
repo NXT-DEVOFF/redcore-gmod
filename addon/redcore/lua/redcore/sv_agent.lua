@@ -22,6 +22,11 @@ local state = {
     lastEconomy = 0,
     economySeq = 0,
     playersDirty = true,
+    bootPending = false,
+    bootDeadline = nil,
+    bootLastProbe = 0,
+    bootProbeInFlight = false,
+    initialSyncPending = false,
 }
 
 local consoleQueue = {}
@@ -29,6 +34,8 @@ local economyQueue = {}
 local lastMoney = {}
 local MAX_CONSOLE_QUEUE = 300
 local MAX_ECONOMY_QUEUE = 100
+local STARTUP_RETRY_INTERVAL = 2
+local STARTUP_GRACE_SEC = 20
 local sanctionsBySteam = {}
 local jailedBySteam = {}
 
@@ -83,11 +90,33 @@ function RC.AgentHttpError(code, path, body)
     )
 end
 
+local function inStartupGrace()
+    return state.bootPending and state.bootDeadline and SysTime() < state.bootDeadline
+end
+
 local function request(method, path, body, callback)
     local config, headers = credentials()
     if not config then return false end
 
-    HTTP({
+    local function handleFailure(err)
+        state.lastHttpStatus = 0
+        state.lastError = "reseau : " .. tostring(err)
+        if path == "/heartbeat" then state.online = false end
+        -- Pendant le demarrage, Steam HTTP peut ne pas etre pret : les echecs de
+        -- la sonde restent silencieux jusqu'a la fin du delai de grace.
+        if not inStartupGrace() then
+            MsgC(
+                RC.Colors.accent, RC.Prefix, RC.Colors.ink,
+                string.format(
+                    " Echec reseau vers %s/api/agent%s : %s (verifie redcore_api_url et la connectivite du serveur).\n",
+                    config.apiUrl, path, tostring(err)
+                )
+            )
+        end
+        if callback then callback(0, tostring(err)) end
+    end
+
+    local ok, launched = pcall(HTTP, {
         method = method,
         url = config.apiUrl .. "/api/agent" .. path,
         body = body,
@@ -105,21 +134,22 @@ local function request(method, path, body, callback)
             else
                 state.lastError = string.format("HTTP %d sur %s", code, path)
                 if path == "/heartbeat" then state.online = false end
-                RC.AgentHttpError(code, path, responseBody)
+                if not inStartupGrace() then
+                    RC.AgentHttpError(code, path, responseBody)
+                end
             end
             if callback then callback(code, responseBody) end
         end,
-        failed = function(err)
-            state.lastHttpStatus = 0
-            state.lastError = "reseau : " .. tostring(err)
-            if path == "/heartbeat" then state.online = false end
-            MsgC(
-                RC.Colors.accent, RC.Prefix, RC.Colors.ink,
-                string.format(" Echec reseau sur %s : %s (verifie l URL et la connectivite du serveur).\n", path, tostring(err))
-            )
-            if callback then callback(0, tostring(err)) end
-        end,
+        failed = handleFailure,
     })
+    if not ok then
+        handleFailure(launched)
+        return false
+    end
+    if launched == false then
+        handleFailure("requete refusee")
+        return false
+    end
     return true
 end
 
@@ -195,6 +225,26 @@ end
 
 -- ------------------------------------------------------------- heartbeat
 
+--- Synchronisation initiale : executee une seule fois, au premier heartbeat 2xx
+--- (pendant ou apres le delai de grace). Envoie l'evenement ONLINE et les donnees
+--- initiales, puis marque l'agent comme connecte.
+local function finishBoot(code)
+    if not state.initialSyncPending then return end
+    if not code or code < 200 or code >= 300 then return end
+
+    state.initialSyncPending = false
+    state.bootPending = false
+    state.bootDeadline = nil
+    state.bootProbeInFlight = false
+    state.lastHeartbeat = SysTime()
+    RC.Log("Agent %s connecte a l API (HTTP %d).", RC.Version, code)
+    RC.SendEvent("ONLINE", "INFO", string.format("Agent REDCORE %s connecte sur %s.", RC.Version, game.GetMap()))
+    RC.SendAddons()
+    RC.RefreshSanctions()
+    RC.FlushConsole()
+    RC.FlushDetections()
+end
+
 local function sendHeartbeat(callback)
     local body = util.TableToJSON({
         agentVersion = RC.Version,
@@ -208,7 +258,20 @@ local function sendHeartbeat(callback)
         },
     }, false)
 
-    return RC.Post("/heartbeat", body, callback)
+    return RC.Post("/heartbeat", body, function(code, responseBody)
+        if code and code >= 200 and code < 300 then
+            finishBoot(code)
+        end
+        if callback then callback(code, responseBody) end
+    end)
+end
+
+local function probeAgentHttp()
+    if state.bootProbeInFlight then return end
+    state.bootProbeInFlight = true
+    sendHeartbeat(function()
+        state.bootProbeInFlight = false
+    end)
 end
 
 --- Etat lisible par le menu et les commandes de diagnostic. Le jeton complet
@@ -575,21 +638,44 @@ function RC.StartAgent()
     state.lastHeartbeatOk = 0
     state.lastHttpStatus = 0
     state.lastError = nil
+    state.lastHeartbeat = SysTime()
+    state.lastPlayers = 0
+    state.lastConsole = 0
+    state.lastCommands = 0
+    state.lastSanctions = 0
+    state.lastEconomy = 0
+    state.playersDirty = true
+    state.bootPending = true
+    state.bootDeadline = SysTime() + STARTUP_GRACE_SEC
+    state.bootLastProbe = SysTime()
+    state.bootProbeInFlight = false
+    state.initialSyncPending = true
 
     RC.Log("Agent %s demarre (serveur %s).", RC.Version, config.serverId)
-    RC.SendEvent("ONLINE", "INFO", string.format("Agent REDCORE %s connecte sur %s.", RC.Version, game.GetMap()))
-    RC.SendAddons()
-    RC.RefreshSanctions()
-    RC.FlushConsole()
-    RC.FlushDetections()
-    sendHeartbeat()
-    state.lastHeartbeat = SysTime()
+
+    -- Juste apres InitPostEntity, Steam HTTP n'est pas toujours pret : le premier
+    -- heartbeat sert de sonde et est retente sans erreur pendant le delai de grace.
+    probeAgentHttp()
 
     timer.Remove("RedcoreAgentTick")
     timer.Create("RedcoreAgentTick", 1, 0, function()
         if not RC.IsConfigured() then return end
         local config = RC.GetConfig()
         local now = SysTime()
+
+        if state.bootPending then
+            if state.bootDeadline and now >= state.bootDeadline then
+                state.bootPending = false
+                state.bootDeadline = nil
+                state.bootProbeInFlight = false
+                state.lastHeartbeat = 0
+                RC.Log("Connexion HTTP indisponible apres %d s : verification de redcore_api_url et de la connectivite.", STARTUP_GRACE_SEC)
+            elseif now - state.bootLastProbe >= STARTUP_RETRY_INTERVAL then
+                state.bootLastProbe = now
+                probeAgentHttp()
+            end
+            if state.bootPending then return end
+        end
 
         if now - state.lastHeartbeat >= config.heartbeat then
             state.lastHeartbeat = now
@@ -626,7 +712,31 @@ function RC.StartAgent()
     end)
 end
 
+local SERVER_CFG_RELOAD_DELAY = 1
+
+--- Re-execute server.cfg (ou servercfgfile) puis demarre l'agent apres un court
+--- delai, pour laisser le moteur traiter la commande exec. Le timer nomme
+--- remplace un redemarrage deja en attente.
+function RC.ReexecServerCfgAndStartAgent(timerName)
+    -- Sans ceci, un serveur vide peut hiberner et geler le timer avant StartAgent.
+    RunConsoleCommand("sv_hibernate_think", "1")
+    local fileName = RC.ExecServerCfg()
+    RC.Log("Re-execution de %s avant redemarrage de l'agent.", fileName)
+    timer.Create(timerName, SERVER_CFG_RELOAD_DELAY, 1, function()
+        RC.StartAgent()
+    end)
+    return fileName
+end
+
 hook.Add("InitPostEntity", "RedcoreAgentBoot", function()
+    -- GMod a execute server.cfg avant la creation des ConVars : on demande au
+    -- moteur de le re-executer, puis on laisse la commande exec s'executer avant
+    -- de valider la configuration et de demarrer l'agent.
+    if RC.NeedsServerCfgAutoLoad() then
+        RC.Log("ConVars redcore_* non chargees au demarrage.")
+        RC.ReexecServerCfgAndStartAgent("RedcoreAgentRestart")
+        return
+    end
     RC.StartAgent()
 end)
 

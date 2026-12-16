@@ -3,10 +3,11 @@
 ## 1. Installation
 
 1. Copier le dossier `addon/redcore` dans `garrysmod/addons/redcore` du serveur.
-2. Ajouter dans `server.cfg` (ou la configuration de l'egg) :
+2. Ajouter dans `garrysmod/cfg/server.cfg` (ou dans le fichier désigné par la ConVar
+   `servercfgfile`) :
 
 ```cfg
-redcore_api_url      "https://redcore.bl-host.site"
+redcore_api_url      "https://redcore.bl-host.fr"
 redcore_server_id    "IDENTIFIANT_DU_SERVEUR"
 redcore_token        "rcag_..."
 redcore_staff_groups "superadmin,admin"
@@ -14,11 +15,30 @@ redcore_allow_console 1
 sv_hibernate_think   1
 ```
 
+GMod exécute `server.cfg` avant de charger les addons : les ConVars `redcore_*`
+n’existent pas encore et leurs lignes sont ignorées. Depuis l’addon 0.2.4, si les
+ConVars sont vides après le chargement de la carte, l’addon demande au moteur de
+ré-exécuter `server.cfg` (ou le fichier désigné par `servercfgfile`), attend un
+court délai puis démarre l’agent. Aucun fichier Lua séparé n’est nécessaire.
+
+Lua ne peut pas relire `server.cfg` (`file.Open` refuse ce fichier) : l’addon passe
+par la commande console `exec`. `server.cfg` est donc exécuté une seconde fois au
+démarrage, et à chaque `redcore_restart`. Ses commandes doivent rester idempotentes :
+évitez `lua_run` ou toute commande à effet de bord irréversible.
+
 `sv_hibernate_think 1` est indispensable sur un serveur vide : sans lui, GMod
 hiberne et gèle les timers Lua, donc l’agent cesse d’envoyer les heartbeats.
-L’addon 0.2.2 le force aussi au démarrage de l’agent.
+L’addon 0.2.4 le force aussi au démarrage de l’agent.
 
-3. Redémarrer le serveur. La console doit afficher `[REDCORE] Agent 0.2.2 demarre`.
+Au démarrage, le premier heartbeat sert de sonde : si Steam HTTP n’est pas encore
+prêt, l’addon réessaie toutes les 2 s sans afficher d’erreur (réseau ou HTTP) pendant
+20 s. Au-delà, les erreurs sont affichées et la synchronisation initiale (événement
+ONLINE, addons, sanctions, console) se fait au premier heartbeat réussi. La ligne
+`[REDCORE] Agent 0.2.4 connecte a l API (HTTP 200).` confirme que l’agent communique
+avec l’API.
+
+3. Redémarrer le serveur. La console doit afficher `[REDCORE] Agent 0.2.4 demarre`,
+puis `[REDCORE] Agent 0.2.4 connecte a l API (HTTP 200).`.
 
 Le jeton se génère dans **Serveurs → (serveur) → Agent → Regenerer**. Il n'est affiché
 qu'une seule fois. Ne le placez jamais dans un fichier client ni dans un dépôt.
@@ -163,13 +183,13 @@ dédié, les scénarios sanctions et anticheat, et les preuves PASS/FAIL est dan
 
 ## 9. Dépannage et diagnostic
 
-Depuis la version 0.2.0, deux commandes serveur ne révèlent jamais le jeton complet :
+Depuis la version 0.2.0, trois commandes serveur ne révèlent jamais le jeton complet :
 
 | Commande | Effet |
 | --- | --- |
 | `redcore_status` | Affiche l’URL API normalisée, le serveur, le préfixe du jeton, l’état en ligne, le dernier heartbeat, le dernier code HTTP et la dernière erreur. |
 | `redcore_test` | Envoie immédiatement un heartbeat et affiche le résultat HTTP. |
-| `redcore_restart` | Recharge la configuration après modification des ConVars. |
+| `redcore_restart` | Ré-exécute `server.cfg` (ou `servercfgfile`) pour recharger les ConVars, puis redémarre l’agent sans redémarrer le serveur. |
 
 `redcore_api_url` est normalisée : un slash final ou un suffixe `/api` est retiré
 proactivement, car l’addon ajoute lui-même `/api/agent`. Le message de démarrage
@@ -177,10 +197,10 @@ le signale si une correction a eu lieu.
 
 | Symptôme | Cause probable |
 | --- | --- |
-| `Agent non configure` | ConVars absentes, URL sans `http(s)://`, identifiant trop court ou jeton ne commençant pas par `rcag_` (si renseignées après le démarrage : `redcore_restart`) |
+| `Agent non configure` | ConVars absentes de `garrysmod/cfg/server.cfg` (ou du fichier `servercfgfile`), URL sans `http(s)://`, identifiant trop court ou jeton ne commençant pas par `rcag_` ; après correction dans `server.cfg` : `redcore_restart`. Vérifier aussi la console : les lignes `ConVars redcore_* non chargees au demarrage.` puis `Re-execution de server.cfg avant redemarrage de l'agent.` (ou le nom de `servercfgfile`) doivent précéder `Agent 0.2.4 demarre`, puis `Agent 0.2.4 connecte a l API (HTTP 200).` |
 | `API HTTP 401` | Jeton révoqué, régénéré sur le site ou serveur mal identifié |
 | `API HTTP 404` | `redcore_api_url` pointe vers une mauvaise base ; l’URL doit être l’origine du site, sans `/api` |
 | `API HTTP 429` | Limiteur de l’API : attendre une minute |
-| Échec réseau | Le serveur GMod ne peut pas joindre l’URL publique (DNS, HTTPS, pare-feu) |
+| `Echec reseau vers ...` | Le serveur GMod ne joint pas `redcore_api_url`. Les échecs des 20 premières secondes (Steam HTTP pas encore prêt) sont silencieux et retentés toutes les 2 s ; au-delà, vérifier la valeur avec `redcore_status` : l’URL de production est `https://redcore.bl-host.fr`, sans `/api` (l’ancien domaine `redcore.bl-host.site` ne répond plus). Vérifier ensuite DNS, HTTPS et pare-feu, puis `redcore_test`. Après modification de `server.cfg` : redémarrer le serveur ou lancer `redcore_restart`. |
 | Menu vide | Agent non configuré (le menu reste utilisable) ou joueur sans groupe staff |
 | Aucune sanction | Table vide côté backend (normal en Phase 1) |

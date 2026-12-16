@@ -10,7 +10,7 @@
 REDCORE = REDCORE or {}
 local RC = REDCORE
 
-RC.Version = "0.2.2"
+RC.Version = "0.2.4"
 
 if SERVER then
     CreateConVar("redcore_api_url", "", FCVAR_ARCHIVE, "URL de base de l'API REDCORE (ex. http://panel:4000)")
@@ -32,6 +32,53 @@ if SERVER then
     CreateConVar("redcore_ac_prop_limit", "25", FCVAR_ARCHIVE, "Props maximum par joueur sur 10 secondes")
     CreateConVar("redcore_ac_chat_limit", "8", FCVAR_ARCHIVE, "Messages maximum par joueur sur 10 secondes")
     CreateConVar("redcore_ac_money_delta", "250000", FCVAR_ARCHIVE, "Gain d'argent DarkRP maximal sans transaction")
+
+    -- GMod execute server.cfg avant de charger les addons : nos ConVars n'existent
+    -- pas encore et les lignes redcore_* sont ignorees. Lua ne peut pas relire
+    -- server.cfg (file.Open le refuse) : on demande donc au moteur de re-executer
+    -- le fichier de configuration serveur apres le chargement de l'addon.
+
+    --- Nom du fichier de configuration serveur (ConVar servercfgfile).
+    function RC.GetServerCfgFileName()
+        local cfgVar = GetConVar("servercfgfile")
+        if cfgVar then
+            local configured = string.match(cfgVar:GetString() or "", "^%s*(.-)%s*$")
+            if configured ~= "" then
+                return configured
+            end
+        end
+        return "server.cfg"
+    end
+
+    --- Vrai si une ConVar d'identification a deja une valeur (configuration
+    --- deja chargee, par exemple apres un changement de carte).
+    function RC.HasStoredConfig()
+        for _, name in ipairs({ "redcore_api_url", "redcore_server_id", "redcore_token" }) do
+            local cv = GetConVar(name)
+            if cv and string.Trim(cv:GetString() or "") ~= "" then
+                return true
+            end
+        end
+        return false
+    end
+
+    --- Demande au moteur de re-executer server.cfg (ou servercfgfile).
+    --- Retourne le nom du fichier transmis a la commande exec.
+    function RC.ExecServerCfg()
+        local fileName = RC.GetServerCfgFileName()
+        RunConsoleCommand("exec", fileName)
+        return fileName
+    end
+
+    --- Vrai si server.cfg doit etre re-execute au demarrage : une seule
+    --- verification par etat Lua, et seulement si les ConVars ne sont pas deja
+    --- renseignees apres le chargement Lua.
+    function RC.NeedsServerCfgAutoLoad()
+        -- Etat Lua uniquement : un rechargement Lua (changement de carte) reinitialise le drapeau.
+        if RC.ServerCfgAutoLoadChecked then return false end
+        RC.ServerCfgAutoLoadChecked = true
+        return not RC.HasStoredConfig()
+    end
 end
 
 function RC.Trim(value)

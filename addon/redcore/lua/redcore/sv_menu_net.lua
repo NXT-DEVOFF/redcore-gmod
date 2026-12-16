@@ -91,15 +91,14 @@ concommand.Add("redcore_menu", function(ply)
     end
 end)
 
---- Redemarre l'agent sans redemarrer le serveur (utile si les ConVars ont
---- ete renseignees apres le demarrage).
+--- Redemarre l'agent sans redemarrer le serveur. Le moteur re-execute server.cfg
+--- (ou servercfgfile) pour recharger les ConVars, puis l'agent demarre.
 concommand.Add("redcore_restart", function(ply)
     if IsValid(ply) and not RC.IsStaff(ply) then
         RC.Denied(ply, "redcore_restart")
         return
     end
-    RC.Log("Redemarrage manuel de l'agent demande.")
-    RC.StartAgent()
+    RC.ReexecServerCfgAndStartAgent("RedcoreAgentRestart")
 end)
 
 local function printAgentLine(ply, message)
