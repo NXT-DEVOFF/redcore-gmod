@@ -12,6 +12,7 @@ import { Throttle } from '@nestjs/throttler';
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AnticheatService } from '../anticheat/anticheat.service';
 import { AgentEconomyDto, AgentTicketReportDto } from '../operations/dto';
+import { PlayerScreenService } from '../players/player-screen.service';
 import { Public } from '../common/decorators/public.decorator';
 import type { AgentContext, RequestWithUser } from '../common/types';
 import { AgentAuthGuard } from './agent-auth.guard';
@@ -24,6 +25,7 @@ import {
   AgentEventsDto,
   AgentHeartbeatDto,
   AgentPlayersDto,
+  AgentScreenFrameDto,
 } from './dto';
 
 /**
@@ -41,6 +43,7 @@ export class AgentController {
   constructor(
     private readonly agent: AgentService,
     private readonly anticheat: AnticheatService,
+    private readonly playerScreen: PlayerScreenService,
   ) {}
 
   private context(request: RequestWithUser): AgentContext {
@@ -126,5 +129,18 @@ export class AgentController {
   @ApiOperation({ summary: 'Sanctions actives a mettre en cache localement' })
   async sanctions(@Req() request: RequestWithUser) {
     return this.agent.activeSanctions(this.context(request));
+  }
+
+  @Get('screen-requests')
+  @ApiOperation({ summary: "Joueurs dont l'ecran est actuellement observe par le staff" })
+  async screenRequests(@Req() request: RequestWithUser) {
+    return this.playerScreen.agentRequests(this.context(request).id);
+  }
+
+  @Post('screens')
+  @HttpCode(200)
+  @ApiOperation({ summary: "Derniere image d'ecran en jeu d'un joueur observe" })
+  async screenFrame(@Req() request: RequestWithUser, @Body() dto: AgentScreenFrameDto) {
+    return this.playerScreen.ingestFrame(this.context(request).id, dto);
   }
 }

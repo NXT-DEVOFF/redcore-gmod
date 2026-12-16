@@ -88,7 +88,6 @@ reste à faire. Il est mis à jour à chaque phase.
 
 - Validation en jeu des sanctions jail/warn (implémentées dans l’agent : arrest/unarrest et avertissement chat).
 - Audit web des actions du menu Derma.
-- Capture d'écran / observation secrète (hors périmètre assumé).
 
 ---
 
@@ -208,6 +207,29 @@ et actions automatiques testées avant activation.
 | Smoke authentifié production | ✅ login, API phase 7, CSRF et WebSocket validés le 11 novembre 2026 ; mot de passe propriétaire réinitialisé (fichier 0600 à récupérer) |
 
 ## Phase 8 — Portail joueur et extensions (en cours)
+
+### Livré — Écran en jeu et actions joueur (16 décembre 2026)
+
+- Dossier joueur `/players/[id]` : carte « Écran en jeu » avec lecture d'images JPEG
+  (environ 1 image/s) demandée par le staff autorisé (`players.screen`, ADMIN et
+  MODERATOR par défaut ; OWNER conserve le joker). L'agent 0.2.5 interroge
+  `GET /api/agent/screen-requests`, demande une capture au client ciblé via
+  `PostRender` + `render.Capture` (JPEG qualité 50, 38 en 4K), reçoit l'image par
+  morceaux `net` (24 Ko, max 580 Ko), la renvoie en base64 à `POST /api/agent/screens`.
+- Images uniquement en mémoire dans l'API (`PlayerScreenService`, bail d'observation de
+  15 s renouvelé toutes les 4 s, image diffusée moins de 10 s), jamais en base ni sur
+  disque. Le joueur reçoit un message chat et un bandeau HUD pendant l'observation ;
+  début et fin sont audités (`player.screen.watch`, `player.screen.stop`).
+- Carte « Actions sur le joueur » (`players.action`) : message, expulsion, freeze,
+  libération, slay, téléportation par coordonnées via la file de commandes agent
+  existante. Bouton « Sanctionner » (`sanctions.manage`) : avertissement, expulsion,
+  jail, mute, gag, tempban, ban ou blacklist, portée réseau ou serveur actuel.
+- Endpoints staff `POST /api/players/:id/screen/watch` et `GET /api/players/:id/screen`,
+  endpoints agent `GET /api/agent/screen-requests` et `POST /api/agent/screens`.
+  Permission `players.screen` ajoutée par la migration `20261216190000_player_screen`.
+- Limites : les incrustations Steam/Discord ne sont pas capturées, l'image reste noire
+  si le menu Échap est ouvert, le client cible doit charger l'addon 0.2.5. La capture
+  n'a pas encore été validée avec un vrai client GMod.
 
 ### Livré — Portail joueur (15 décembre 2026)
 

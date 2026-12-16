@@ -37,6 +37,7 @@ export const PERMISSION_GROUPS = [
     permissions: [
       { key: 'players.view', label: 'Consulter les joueurs' },
       { key: 'players.action', label: 'Executer des actions sur un joueur' },
+      { key: 'players.screen', label: "Voir l'ecran en jeu d'un joueur" },
       { key: 'monitor.view', label: 'Player Monitor' },
       { key: 'map.view', label: 'Carte live' },
       { key: 'heatmap.view', label: 'Heatmap' },
@@ -279,6 +280,7 @@ export const SYSTEM_ROLES: RoleDefinition[] = [
       'servers.agent',
       'players.view',
       'players.action',
+      'players.screen',
       'monitor.view',
       'map.view',
       'heatmap.view',
@@ -346,6 +348,7 @@ export const SYSTEM_ROLES: RoleDefinition[] = [
       'servers.console',
       'players.view',
       'players.action',
+      'players.screen',
       'monitor.view',
       'map.view',
       'steam-accounts.view',

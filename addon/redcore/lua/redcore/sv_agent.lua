@@ -94,7 +94,7 @@ local function inStartupGrace()
     return state.bootPending and state.bootDeadline and SysTime() < state.bootDeadline
 end
 
-local function request(method, path, body, callback)
+local function request(method, path, body, callback, silent)
     local config, headers = credentials()
     if not config then return false end
 
@@ -104,7 +104,7 @@ local function request(method, path, body, callback)
         if path == "/heartbeat" then state.online = false end
         -- Pendant le demarrage, Steam HTTP peut ne pas etre pret : les echecs de
         -- la sonde restent silencieux jusqu'a la fin du delai de grace.
-        if not inStartupGrace() then
+        if not inStartupGrace() and not silent then
             MsgC(
                 RC.Colors.accent, RC.Prefix, RC.Colors.ink,
                 string.format(
@@ -134,7 +134,7 @@ local function request(method, path, body, callback)
             else
                 state.lastError = string.format("HTTP %d sur %s", code, path)
                 if path == "/heartbeat" then state.online = false end
-                if not inStartupGrace() then
+                if not inStartupGrace() and not silent then
                     RC.AgentHttpError(code, path, responseBody)
                 end
             end
@@ -153,12 +153,12 @@ local function request(method, path, body, callback)
     return true
 end
 
-function RC.Post(path, body, callback)
-    return request("post", path, body, callback)
+function RC.Post(path, body, callback, silent)
+    return request("post", path, body, callback, silent)
 end
 
-function RC.Get(path, callback)
-    return request("get", path, nil, callback)
+function RC.Get(path, callback, silent)
+    return request("get", path, nil, callback, silent)
 end
 
 --- Enregistre une transaction economique reelle observee ou signalee par un
@@ -710,6 +710,10 @@ function RC.StartAgent()
             RC.RefreshSanctions()
         end
     end)
+
+    if RC.StartScreenAgent then
+        RC.StartScreenAgent()
+    end
 end
 
 local SERVER_CFG_RELOAD_DELAY = 1

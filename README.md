@@ -32,7 +32,7 @@ REDCORE réunit dans un seul panneau l’administration du serveur, la modérati
 - **Pilotage des serveurs** : multi-serveurs, ressources et état réels, console, maintenance, déploiements, sauvegardes, métriques et alertes.
 - **Intégration Pterodactyl** : API Application et Client, clés chiffrées AES-256-GCM, inventaire, alimentation et ressources.
 - **Agent Lua Garry's Mod** : heartbeat, commandes console, sanctions, jail, warn, menu Derma, remontée des erreurs et des événements.
-- **Joueurs et modération** : dossiers joueurs, Player Monitor, carte live, heatmap, sanctions, appels, tickets, enquêtes et journal d’audit.
+- **Joueurs et modération** : dossiers joueurs avec écran en jeu (capture éphémère signalée au joueur et auditée) et actions directes (message, kick, freeze, slay, téléportation, sanctions), Player Monitor, carte live, heatmap, sanctions, appels, tickets, enquêtes et journal d’audit.
 - **Anticheat** : 15 règles explicables, score de risque plafonné, triage humain et actions manuelles ; les actions automatiques sont désactivées par défaut.
 - **Communauté et RP** : portail public `/portal`, événements RP, sondages, base de connaissances, recrutements, planning staff, objectifs d’équipe et journal de bord.
 - **Économie et récompenses** : suivi des richesses et des transactions, primes en argent, objets et véhicules remis aux joueurs connectés.
@@ -96,7 +96,7 @@ Vérifié localement le 16 décembre 2026 :
 | Export statique web | **68 pages** générées, dont `/portal`, `/compte` et `/modules/steam-accounts` |
 | Navigateur réel (Chrome) | **11/11** vérifications de `/compte` et **7/7** pour le lien dossier joueur ↔ registre |
 | Production | Dernier déploiement documenté : 13 novembre 2026, 27 modules `live` (Pterodactyl et Discord actifs) ; les 42 modules locaux ne sont pas encore déployés |
-| Addon Garry's Mod | **0.2.4** dans le dépôt ; **0.2.3** en production (agent en ligne, heartbeats HTTP 200 vérifiés le 16 décembre 2026 ; 0.2.4 chargée au prochain redémarrage) |
+| Addon Garry's Mod | **0.2.5** dans le dépôt ; **0.2.3** en cours d’exécution (agent en ligne, heartbeats HTTP 200 vérifiés le 16 décembre 2026 ; 0.2.5 chargée au prochain redémarrage du serveur GMod) |
 
 ---
 
@@ -194,7 +194,7 @@ Le CLI Prisma ne lit pas le `.env` racine : `apps/api/scripts/with-env.mjs` le c
 apps/api            NestJS : REST, guards, Socket.IO, Prisma, cron
 apps/web            Next.js App Router : dashboard, portail /portal, espace joueur /compte
 packages/shared     Permissions, catalogue de modules, types et règles partagées
-addon/redcore       Addon Lua 0.2.4 : agent HTTP, sanctions, commandes, menu Derma
+addon/redcore       Addon Lua 0.2.5 : agent HTTP, sanctions, commandes, observation d’écran, menu Derma
 docs                Architecture, addon, phases, audits, déploiement
 scripts             Setup, audits, sauvegardes, déploiement, recette GMod
 ```

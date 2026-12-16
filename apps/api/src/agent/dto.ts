@@ -295,3 +295,29 @@ export class AgentDetectionsDto {
   @Type(() => AgentDetectionDto)
   detections!: AgentDetectionDto[];
 }
+
+export class AgentScreenFrameDto {
+  @Matches(STEAM_ID, { message: 'SteamID64 invalide.' })
+  steamId!: string;
+
+  @IsString()
+  @MaxLength(800000)
+  image!: string;
+
+  @IsIn(['image/jpeg', 'image/png'])
+  mimeType!: 'image/jpeg' | 'image/png';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(7680)
+  width?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(4320)
+  height?: number;
+}

@@ -117,6 +117,15 @@ export class LiveStateService {
     return this.states.get(serverId)?.players ?? [];
   }
 
+  /** Retrouve le serveur en ligne sur lequel un joueur est actuellement connecte. */
+  findPlayer(steamId: string): { serverId: string; player: LivePlayer } | null {
+    for (const serverId of this.onlineAgents()) {
+      const player = this.getPlayers(serverId).find((entry) => entry.steamId === steamId);
+      if (player) return { serverId, player };
+    }
+    return null;
+  }
+
   getPositions(serverId: string, steamId: string): PositionSample[] {
     return this.states.get(serverId)?.positions.get(steamId) ?? [];
   }

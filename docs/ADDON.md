@@ -16,7 +16,7 @@ sv_hibernate_think   1
 ```
 
 GMod exécute `server.cfg` avant de charger les addons : les ConVars `redcore_*`
-n’existent pas encore et leurs lignes sont ignorées. Depuis l’addon 0.2.4, si les
+n’existent pas encore et leurs lignes sont ignorées. Depuis l’addon 0.2.5, si les
 ConVars sont vides après le chargement de la carte, l’addon demande au moteur de
 ré-exécuter `server.cfg` (ou le fichier désigné par `servercfgfile`), attend un
 court délai puis démarre l’agent. Aucun fichier Lua séparé n’est nécessaire.
@@ -28,17 +28,17 @@ démarrage, et à chaque `redcore_restart`. Ses commandes doivent rester idempot
 
 `sv_hibernate_think 1` est indispensable sur un serveur vide : sans lui, GMod
 hiberne et gèle les timers Lua, donc l’agent cesse d’envoyer les heartbeats.
-L’addon 0.2.4 le force aussi au démarrage de l’agent.
+L’addon 0.2.5 le force aussi au démarrage de l’agent.
 
 Au démarrage, le premier heartbeat sert de sonde : si Steam HTTP n’est pas encore
 prêt, l’addon réessaie toutes les 2 s sans afficher d’erreur (réseau ou HTTP) pendant
 20 s. Au-delà, les erreurs sont affichées et la synchronisation initiale (événement
 ONLINE, addons, sanctions, console) se fait au premier heartbeat réussi. La ligne
-`[REDCORE] Agent 0.2.4 connecte a l API (HTTP 200).` confirme que l’agent communique
+`[REDCORE] Agent 0.2.5 connecte a l API (HTTP 200).` confirme que l’agent communique
 avec l’API.
 
-3. Redémarrer le serveur. La console doit afficher `[REDCORE] Agent 0.2.4 demarre`,
-puis `[REDCORE] Agent 0.2.4 connecte a l API (HTTP 200).`.
+3. Redémarrer le serveur. La console doit afficher `[REDCORE] Agent 0.2.5 demarre`,
+puis `[REDCORE] Agent 0.2.5 connecte a l API (HTTP 200).`.
 
 Le jeton se génère dans **Serveurs → (serveur) → Agent → Regenerer**. Il n'est affiché
 qu'une seule fois. Ne le placez jamais dans un fichier client ni dans un dépôt.
@@ -81,6 +81,8 @@ qu'une seule fois. Ne le placez jamais dans un fichier client ni dans un dépôt
 | `GET /api/agent/commands` | 5 s | commandes en attente |
 | `POST /api/agent/commands/:id/result` | après exécution | `DONE`/`FAILED` + sortie |
 | `GET /api/agent/sanctions` | 5 min | cache local des sanctions actives |
+| `GET /api/agent/screen-requests` | 1 s | joueurs dont l'écran est observé par le staff |
+| `POST /api/agent/screens` | ~1 image/s par joueur observé | image JPEG base64 (mémoire API éphémère) |
 
 Toutes les requêtes portent `x-redcore-server` et `x-redcore-token`.
 
@@ -147,7 +149,32 @@ alerte ; il ne permet aucune sanction automatique.
 Chaque action est **revalidée côté serveur** (`RC.IsStaff`, cible protégée si superadmin)
 et journalisée dans la file de console remontée au backend.
 
-## 6. Sécurité
+## 6. Écran en jeu et actions depuis le site
+
+Depuis l'addon 0.2.5, le dossier joueur du site (`/players/[id]`) permet au staff autorisé
+de voir l'écran en jeu d'un joueur connecté et d'agir sur lui :
+
+- **Écran en jeu** (`players.screen`, accordée par défaut à ADMIN et MODERATOR ; OWNER
+  conserve le joker) : bouton « Regarder l'écran » qui demande une capture (~1 image/s)
+  au serveur, lequel la demande au client cible. L'image JPEG est envoyée par morceaux
+  (limite net de 64 Ko), transmise à l'API en base64 et conservée uniquement en mémoire
+  pendant l'observation (jamais en base ni sur disque). Le suivi s'arrête au clic sur
+  « Arrêter », à la fermeture de la page ou après 15 s sans renouvellement.
+- **Transparence** : le joueur reçoit `Un membre du staff observe votre ecran en jeu.`
+  dans son chat et voit un bandeau « Ecran observe par le staff REDCORE » tant que
+  l'observation dure. Le début et la fin de l'observation sont inscrits au journal d'audit
+  (`player.screen.watch`, `player.screen.stop`).
+- **Actions sur le joueur** (`players.action`) : message privé, expulsion (motif),
+  freeze, libération, slay et téléportation par coordonnées, envoyés à l'agent via la file
+  de commandes (`/servers/:id/commands`). Le bouton « Sanctionner » (`sanctions.manage`)
+  crée un `WARN`, `KICK`, `JAIL`, `MUTE`, `GAG`, `TEMPBAN`, `BAN` ou `BLACKLIST` avec
+  portée réseau ou serveur actuel, puis resynchronise les agents.
+- **Limites** : l'image ne contient pas les incrustations Steam/Discord et reste noire si
+  le menu Échap est ouvert. Le client cible doit avoir téléchargé l'addon 0.2.5 (automatique
+  à la connexion) ; un joueur avec un addon plus ancien ne répond pas aux demandes de
+  capture. L'observation avec un vrai client GMod reste à valider en jeu.
+
+## 7. Sécurité
 
 - Aucun secret dans les fichiers client ; le jeton reste en ConVar serveur.
 - `sv_permissions.lua` vérifie `IsSuperAdmin`/`IsAdmin`, les groupes configurés, puis ULX
@@ -155,14 +182,19 @@ et journalisée dans la file de console remontée au backend.
 - Les actions du menu ne peuvent pas viser un superadmin si l'auteur ne l'est pas.
 - Le backend revérifie les permissions web avant de créer une commande ; un agent
   compromis ne peut pas élever un joueur.
+- L'observation d'écran exige `players.screen` côté API, ne transmet jamais le jeton au
+  client, ne demande la capture qu'au joueur ciblé, valide la taille et la signature JPEG
+  des morceaux reçus et ne garde les images qu'en mémoire.
 - Limite : les actions du menu ne créent pas encore d'entrée d'audit web ; elles sont
   tracées dans la console du serveur (donc dans `ConsoleLog`). L'audit unifié arrive avec
   le module de sanctions.
 
-## 7. Limites connues
+## 8. Limites connues
 
-- Pas de capture d'écran ni d'observation secrète : non implémenté et hors périmètre
-  éthique du produit.
+- L'observation de l'écran en jeu (0.2.5) est une capture JPEG à environ 1 image/s,
+  limitée au staff porteur de `players.screen`, signalée au joueur en jeu et jamais
+  conservée. Elle ne capture pas les overlays Steam/Discord et reste noire si le menu
+  Échap est ouvert. Elle n'a pas encore été testée avec un vrai client GMod.
 - Les positions ne sont collectées que pour l'administration ; la rétention est contrôlée
   par le backend (`METRICS_RETENTION_DAYS` pour les métriques, purge à venir pour les
   positions historiques).
@@ -174,14 +206,14 @@ et journalisée dans la file de console remontée au backend.
 - Les détecteurs anticheat sont documentés dans `docs/ANTICHEAT.md` ; leur validation
   avec un vrai joueur reste indispensable avant d'activer une action automatique.
 
-## 8. Recette avec un serveur de test
+## 9. Recette avec un serveur de test
 
 La procédure complète pour préparer un serveur GMod `TEST`, un compte Steam
 dédié, les scénarios sanctions et anticheat, et les preuves PASS/FAIL est dans
 [GMOD-ACCEPTANCE.md](GMOD-ACCEPTANCE.md). Le kit est exposé par les commandes
 `npm run gmod:prepare`, `gmod:seed`, `gmod:verify` et `gmod:cleanup`.
 
-## 9. Dépannage et diagnostic
+## 10. Dépannage et diagnostic
 
 Depuis la version 0.2.0, trois commandes serveur ne révèlent jamais le jeton complet :
 
@@ -197,10 +229,11 @@ le signale si une correction a eu lieu.
 
 | Symptôme | Cause probable |
 | --- | --- |
-| `Agent non configure` | ConVars absentes de `garrysmod/cfg/server.cfg` (ou du fichier `servercfgfile`), URL sans `http(s)://`, identifiant trop court ou jeton ne commençant pas par `rcag_` ; après correction dans `server.cfg` : `redcore_restart`. Vérifier aussi la console : les lignes `ConVars redcore_* non chargees au demarrage.` puis `Re-execution de server.cfg avant redemarrage de l'agent.` (ou le nom de `servercfgfile`) doivent précéder `Agent 0.2.4 demarre`, puis `Agent 0.2.4 connecte a l API (HTTP 200).` |
+| `Agent non configure` | ConVars absentes de `garrysmod/cfg/server.cfg` (ou du fichier `servercfgfile`), URL sans `http(s)://`, identifiant trop court ou jeton ne commençant pas par `rcag_` ; après correction dans `server.cfg` : `redcore_restart`. Vérifier aussi la console : les lignes `ConVars redcore_* non chargees au demarrage.` puis `Re-execution de server.cfg avant redemarrage de l'agent.` (ou le nom de `servercfgfile`) doivent précéder `Agent 0.2.5 demarre`, puis `Agent 0.2.5 connecte a l API (HTTP 200).` |
 | `API HTTP 401` | Jeton révoqué, régénéré sur le site ou serveur mal identifié |
 | `API HTTP 404` | `redcore_api_url` pointe vers une mauvaise base ; l’URL doit être l’origine du site, sans `/api` |
 | `API HTTP 429` | Limiteur de l’API : attendre une minute |
+| Aucune image d'écran | Vérifier que le serveur exécute bien l'addon 0.2.5 (`redcore_status` / version de l'agent), que le joueur est en ligne avec le menu Échap fermé et que le compte staff possède `players.screen`. La capture s'arrête si le joueur se déconnecte ou si l'onglet est masqué (bail de 15 s). |
 | `Echec reseau vers ...` | Le serveur GMod ne joint pas `redcore_api_url`. Les échecs des 20 premières secondes (Steam HTTP pas encore prêt) sont silencieux et retentés toutes les 2 s ; au-delà, vérifier la valeur avec `redcore_status` : l’URL de production est `https://redcore.bl-host.fr`, sans `/api` (l’ancien domaine `redcore.bl-host.site` ne répond plus). Vérifier ensuite DNS, HTTPS et pare-feu, puis `redcore_test`. Après modification de `server.cfg` : redémarrer le serveur ou lancer `redcore_restart`. |
 | Menu vide | Agent non configuré (le menu reste utilisable) ou joueur sans groupe staff |
 | Aucune sanction | Table vide côté backend (normal en Phase 1) |

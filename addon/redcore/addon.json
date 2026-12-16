@@ -3,5 +3,5 @@
   "type": "servercontent",
   "tags": ["admin", "fun"],
   "ignore": ["*.md", "*.json"],
-  "description": "Agent de communication REDCORE : heartbeat, joueurs, console, commandes et menu staff en jeu."
+  "description": "Agent de communication REDCORE : heartbeat, joueurs, console, actions staff, observation d'ecran en jeu et menu Derma."
 }
