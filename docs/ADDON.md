@@ -206,6 +206,23 @@ de voir l'écran en jeu d'un joueur connecté et d'agir sur lui :
 - Les détecteurs anticheat sont documentés dans `docs/ANTICHEAT.md` ; leur validation
   avec un vrai joueur reste indispensable avant d'activer une action automatique.
 
+### Tests de non-régression de l'observation d'écran
+
+`npm test` exécute aussi ces tests (ou `npm run test:addon` seul pour la partie Lua) :
+
+- `apps/api/test/player-screen.test.mjs` : bail actif, expiration et renouvellement,
+  arrêt manuel, observateurs multiples, TTL des images, refus hors ligne ou joueur
+  inconnu, validation des images, entrées d'audit `player.screen.watch` /
+  `player.screen.stop` et permission `players.screen` du contrôleur ;
+- `addon/test/sv_screen.test.lua` : interrogation silencieuse, notification au joueur,
+  expiration des demandes, réassemblage des morceaux, rejets (expéditeur, signature,
+  tailles, en-têtes) et envoi vers `/screens` ;
+- `addon/test/cl_screen.test.lua` : capture dans `PostRender`, qualité JPEG 50/38,
+  découpage en morceaux de 24 Ko, bandeau HUD et refus des captures invalides.
+
+Les tests Lua tournent avec fengari, sans serveur Garry's Mod ; les tests API
+utilisent un faux Prisma, un faux état temps réel et un faux journal d'audit.
+
 ## 9. Recette avec un serveur de test
 
 La procédure complète pour préparer un serveur GMod `TEST`, un compte Steam

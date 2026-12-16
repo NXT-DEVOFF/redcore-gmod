@@ -16,7 +16,8 @@
     "dev:web": "npm run dev --workspace @redcore/web",
     "build": "npm run build --workspace @redcore/shared && npm run build --workspace @redcore/api && npm run build --workspace @redcore/web",
     "typecheck": "npm run typecheck --workspace @redcore/shared && npm run typecheck --workspace @redcore/api && npm run typecheck --workspace @redcore/web",
-    "test": "npm run build --workspace @redcore/shared && node --test packages/shared/test/shared.test.mjs",
+    "test": "npm run build --workspace @redcore/shared && npm run build --workspace @redcore/api && node --test packages/shared/test/shared.test.mjs apps/api/test/player-screen.test.mjs && node scripts/test-addon.cjs",
+    "test:addon": "node scripts/test-addon.cjs",
     "audit:steam": "node scripts/audit-steam-accounts.mjs",
     "audit:player-auth": "node scripts/audit-player-auth.mjs",
     "smoke:prod": "node scripts/smoke-production.mjs",
@@ -42,6 +43,7 @@
   },
   "devDependencies": {
     "concurrently": "9.2.1",
+    "fengari": "^0.1.5",
     "playwright-core": "^1.65.1",
     "ssh2": "^1.17.0",
     "typescript": "5.9.2"

@@ -88,7 +88,7 @@ Vérifié localement le 16 décembre 2026 :
 | --- | --- |
 | Catalogue | **42 modules `live`**, 0 `partial`, 0 `planned` |
 | Base de données | 58 modèles Prisma (59 tables avec `_prisma_migrations`), 27 migrations sur MariaDB |
-| Tests partagés | `npm test` : **26/26** |
+| Tests | `npm test` : **26** tests partagés, **8** tests API observation d’écran et tests Lua serveur/client de l’addon |
 | Typecheck | `npm run typecheck` : **0 erreur** |
 | Audit modules | `scripts/audit-modules.mjs` : **472/472** contrôles API/export authentifiés |
 | Audit comptes Steam | `scripts/audit-steam-accounts.mjs` : **48/48** contrôles |
@@ -162,7 +162,8 @@ Le seed crée un compte propriétaire à partir de `OWNER_EMAIL` / `OWNER_PASSWO
 | `npm run dev` | API + interface en développement |
 | `npm run build` | Build partagé, API et interface |
 | `npm run typecheck` | Vérification TypeScript de tous les workspaces |
-| `npm test` | Build shared + tests unitaires (catalogue, permissions, politique de mot de passe, modules, comptes Steam, espace joueur) |
+| `npm test` | Build shared + API, tests unitaires et de non-régression (catalogue, permissions, observation d’écran côté API, protocole de capture côté addon) |
+| `npm run test:addon` | Tests Lua de l’addon avec fengari (protocole serveur et client de l’observation d’écran) |
 | `npm run audit:steam` | Vérifie le registre des comptes Steam sur l’API locale |
 | `npm run audit:player-auth` | Vérifie la connexion Steam OpenID et l’espace joueur avec un faux fournisseur OpenID local et une API de test dédiée (build API requis) |
 | `npm run e2e` | Parcours Chrome/Playwright local : login, dashboard, serveurs, joueurs, console, sanctions, paramètres, analytics et Discord |
@@ -236,7 +237,7 @@ Détails et limites : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Analytics et sauvegardes** : vérifiés sur les données locales ; leur intérêt réel dépend du volume de production. Une restauration restaure la configuration (métiers, modules, règles anticheat) et ne réinjecte pas les lignes de joueurs.
 - **Export CSV** : `GET /api/analytics/export.csv` est accessible avec la permission `analytics.view`.
 - **Couche commerciale** : offres et prix partagés, page `/pricing`, panneau de facturation, Checkout Stripe et webhook signé, pages CGU/confidentialité/mentions légales en brouillon. Stripe n’est pas configuré et l’activation automatique de l’offre après paiement n’est pas raccordée ; voir [docs/COMMERCIAL.md](docs/COMMERCIAL.md).
-- **Tests** : `npm test` couvre le catalogue partagé et la politique de mot de passe ; les audits `scripts/audit-modules.mjs` (472 contrôles), `scripts/audit-steam-accounts.mjs` (48 contrôles) et `scripts/audit-player-auth.mjs` (36 contrôles) vérifient l’API locale. La CI exécute les tests partagés, le typecheck et l’export statique ; elle n’exécute pas de parcours navigateur. Les vérifications Chrome réelles (espace joueur et lien dossier joueur ↔ registre) sont listées dans [docs/AUDIT-MODULES.md](docs/AUDIT-MODULES.md) ; `npm run e2e` couvre les parcours principaux en local.
+- **Tests** : `npm test` couvre le catalogue partagé, la politique de mot de passe et les tests de non-régression de l’observation d’écran (bail actif et audit côté API, protocole de capture côté addon) ; les audits `scripts/audit-modules.mjs` (472 contrôles), `scripts/audit-steam-accounts.mjs` (48 contrôles) et `scripts/audit-player-auth.mjs` (36 contrôles) vérifient l’API locale. La CI exécute les tests (partagés, API écran, addon), le typecheck et l’export statique ; elle n’exécute pas de parcours navigateur. Les vérifications Chrome réelles (espace joueur et lien dossier joueur ↔ registre) sont listées dans [docs/AUDIT-MODULES.md](docs/AUDIT-MODULES.md) ; `npm run e2e` couvre les parcours principaux en local.
 
 ---
 
