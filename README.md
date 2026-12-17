@@ -18,7 +18,7 @@ REDCORE réunit dans un seul panneau l’administration du serveur, la modérati
 - [Modules](#modules)
 - [Comptes joueurs Steam et espace joueur](#comptes-joueurs-steam-et-espace-joueur)
 - [État du projet](#état-du-projet)
-- [Démarrage rapide](#démarrage-rapide)
+- [Installation sur VPS ou LumenWeb](#installation-sur-vps-ou-lumenweb)
 - [Scripts utiles](#scripts-utiles)
 - [Structure](#structure)
 - [Sécurité](#sécurité)
@@ -100,46 +100,193 @@ Vérifié localement le 16 décembre 2026 :
 
 ---
 
-## Démarrage rapide
+## Installation sur VPS ou LumenWeb
+
+REDCORE s’installe derrière un domaine HTTPS, sur un VPS Linux ou sur un slot Web LumenWEB (Pterodactyl).
 
 ### Prérequis
 
-- Node.js 20+ et npm 10+
-- MariaDB 10.6+ ou MySQL 8+ (port `3307` dans la configuration locale actuelle)
-- Redis 7 (optionnel en développement : l’état temps réel fonctionne en mémoire ; requis pour un déploiement multi-instances)
+- Un domaine public, par exemple `redcore.exemple.fr`, pointé vers le serveur.
+- Node.js 20.11+ et npm 10+ (l’image LumenWEB fournit Node.js 24).
+- MariaDB 10.6+ ou MySQL 8+ avec une base `redcore` et un utilisateur dédié.
+- Redis 7 optionnel : recommandé si plusieurs instances API tournent.
+- Un accès SSH au VPS ou un accès SFTP au slot LumenWEB.
+- Les secrets sont générés avec `npm run setup:env` et restent dans `.env` sur le serveur, jamais dans Git.
 
-### Installation
+### Option A — VPS Linux (recommandé)
 
-```bash
-npm install
-npm run setup:env           # crée .env et génère secrets, mot de passe propriétaire et mot de passe base
-npm run db:migrate -w @redcore/api -- --name init
-npm run db:seed -w @redcore/api
-npm run dev
-```
+Prérequis : Ubuntu 22.04/24.04 ou Debian 12, accès SSH root, domaine pointé vers l’IP du VPS.
 
-Avec `docker-compose.yml`, définissez `MARIADB_ROOT_PASSWORD` et `MARIADB_PASSWORD` (identique au mot de passe de `DATABASE_URL`) dans l’environnement avant `docker compose up -d` : aucun mot de passe par défaut n’est fourni.
+1. **Préparer le serveur** :
+   ```bash
+   ssh root@<IP_DU_VPS>
+   apt update && apt install -y git curl nginx certbot python3-certbot-nginx mariadb-server
+   curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+   apt install -y nodejs
+   useradd --system --create-home --home-dir /opt/redcore --shell /usr/sbin/nologin redcore
+   ```
+2. **Créer la base et l’utilisateur** :
+   ```bash
+   mariadb -e "CREATE DATABASE redcore CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER 'redcore'@'<HOTE_API>' IDENTIFIED BY 'MOT_DE_PASSE_BASE'; GRANT ALL PRIVILEGES ON redcore.* TO 'redcore'@'<HOTE_API>'; FLUSH PRIVILEGES;"
+   ```
+   Remplacez `<HOTE_API>` par l’hôte ou l’adresse interne du VPS par laquelle l’API joint la base, et `MOT_DE_PASSE_BASE` par un mot de passe fort.
+3. **Installer le code et configurer `.env`** :
+   ```bash
+   git clone <URL_DU_DEPOT> /opt/redcore/app
+   cd /opt/redcore/app
+   npm ci
+   npm run setup:env
+   ```
+   Éditez `/opt/redcore/app/.env` avec les valeurs de production :
+   ```dotenv
+   NODE_ENV=production
+   APP_ORIGIN=https://redcore.exemple.fr
+   PUBLIC_SOCKET_URL=https://redcore.exemple.fr
+   API_PORT=4000
+   API_HOST=<ADRESSE_INTERNE_API>
+   DATABASE_URL="mysql://redcore:MOT_DE_PASSE_BASE@<HOTE_BASE>:3306/redcore"
+   OWNER_EMAIL=proprietaire@exemple.fr
+   OWNER_PASSWORD=<MOT_DE_PASSE_PROPRIETAIRE>
+   ```
+   `npm run setup:env` génère `JWT_SECRET`, `APP_ENCRYPTION_KEY` et un premier mot de passe propriétaire. Remplacez `OWNER_EMAIL` par une adresse réelle et `OWNER_PASSWORD` par un mot de passe conforme à la politique (12 caractères minimum, majuscule, minuscule, chiffre, caractère spécial). `<HOTE_BASE>` est l’hôte de la base (le même que `<HOTE_API>` ou l’adresse interne correspondante) et `<ADRESSE_INTERNE_API>` est l’adresse interne non publique sur laquelle l’API écoute, à reporter dans l’`upstream` nginx.
+4. **Initialiser la base et construire l’application** :
+   ```bash
+   npm run prisma:generate
+   npm run db:deploy
+   npm run db:seed
+   NEXT_STATIC_EXPORT=1 npm run build
+   ```
+   `db:seed` crée le compte propriétaire, les 5 rôles système, les 42 modules et les 15 règles anticheat. Ne lancez pas `db:seed --demo` en production.
+5. **Installer le site et le service systemd** :
+   ```bash
+   mkdir -p /var/www/redcore
+   cp -r apps/web/out/. /var/www/redcore/
+   chown -R redcore:redcore /opt/redcore
+   chmod -R u=rwX,go=rX /opt/redcore /var/www/redcore
+   chmod 600 /opt/redcore/app/.env
 
-| Service | URL |
+   cat >/etc/systemd/system/redcore-api.service <<'EOF'
+   [Unit]
+   Description=REDCORE API
+   After=network.target mariadb.service
+
+   [Service]
+   User=redcore
+   Group=redcore
+   WorkingDirectory=/opt/redcore/app
+   EnvironmentFile=/opt/redcore/app/.env
+   ExecStart=/usr/bin/node apps/api/dist/main.js
+   Restart=always
+   RestartSec=5
+
+   [Install]
+   WantedBy=multi-user.target
+   EOF
+
+   systemctl daemon-reload
+   systemctl enable --now redcore-api
+   systemctl is-active redcore-api
+   ```
+6. **Configurer nginx et HTTPS** :
+   ```bash
+   cat >/etc/nginx/sites-available/redcore <<'EOF'
+   upstream redcore_api {
+       server <ADRESSE_INTERNE_API>:4000;
+       keepalive 16;
+   }
+
+   server {
+       listen 80;
+       listen [::]:80;
+       server_name redcore.exemple.fr;
+       root /var/www/redcore;
+       index index.html;
+       keepalive_timeout 60s;
+
+       add_header X-Content-Type-Options "nosniff" always;
+       add_header X-Frame-Options "DENY" always;
+       add_header Referrer-Policy "no-referrer" always;
+       add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+       add_header Cross-Origin-Opener-Policy "same-origin" always;
+       add_header Cross-Origin-Resource-Policy "same-origin" always;
+       add_header Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:" always;
+       add_header Strict-Transport-Security "max-age=15552000; includeSubDomains" always;
+
+       location /api/ {
+           proxy_pass http://redcore_api;
+           proxy_http_version 1.1;
+           proxy_set_header Connection "";
+           proxy_set_header Host $host;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+           proxy_connect_timeout 5s;
+           proxy_send_timeout 60s;
+           proxy_read_timeout 60s;
+           proxy_intercept_errors on;
+           error_page 502 504 = @api_unavailable;
+       }
+
+       location @api_unavailable {
+           default_type application/json;
+           return 503 '{"statusCode":503,"code":"API_UNAVAILABLE","message":"API indisponible."}';
+       }
+
+       location ~ ^/players/[^/]+\.txt$ { try_files /players/unknown.txt =404; }
+       location ~ ^/players/[^/]+(?:\.html)?/?$ { try_files /players/unknown.html =404; }
+       location ~ ^/servers/[^/]+\.txt$ { try_files /servers/unknown.txt =404; }
+       location ~ ^/servers/[^/]+(?:\.html)?/?$ { try_files /servers/unknown.html =404; }
+
+       location / { try_files $uri $uri.html $uri/ /index.html; }
+   }
+   EOF
+
+   ln -sf /etc/nginx/sites-available/redcore /etc/nginx/sites-enabled/redcore
+   rm -f /etc/nginx/sites-enabled/default
+   nginx -t && systemctl reload nginx
+   certbot --nginx -d redcore.exemple.fr
+   curl -fsS https://redcore.exemple.fr/api/health
+   ```
+   Remplacez `<ADRESSE_INTERNE_API>` par la même adresse que dans `.env` (l’API ne doit pas être joignable directement depuis Internet). Certbot obtient le certificat Let’s Encrypt et ajoute la redirection HTTPS.
+7. **Déployer les mises à jour depuis votre poste** : dans le `.env` du dépôt local (jamais versionné), renseignez `DEPLOY_HOST=<IP_DU_VPS>`, `DEPLOY_USER=root`, `DEPLOY_PASSWORD=<MOT_DE_PASSE_SSH_ROOT>`, `DEPLOY_HOST_FINGERPRINT=SHA256:<EMPREINTE>` et `DEPLOY_PUBLIC_URL=https://redcore.exemple.fr`. L’empreinte se lit avec `ssh-keyscan -t ed25519 <IP_DU_VPS> | ssh-keygen -lf -`. Les défauts `DEPLOY_WEB_ROOT=/var/www/redcore`, `DEPLOY_APP_ROOT=/opt/redcore/app` et `DEPLOY_SERVICE=redcore-api` correspondent aux étapes 5 et 6, qui doivent déjà être en place, puis :
+   ```bash
+   npm run deploy:prod
+   ```
+   Le script vérifie les migrations, transfère les archives par SSH/SFTP, bascule avec sauvegardes `.old-*`, redémarre `redcore-api`, recharge nginx et contrôle `DEPLOY_PUBLIC_URL` (`/api/health` et `/login`) ; il effectue un rollback automatique si la santé échoue. Définissez impérativement `DEPLOY_PUBLIC_URL` pour un nouveau domaine, sans quoi les contrôles visent l’origine par défaut du script.
+
+### Option B — LumenWEB (Pterodactyl, installation manuelle)
+
+LumenWEB héberge REDCORE dans un slot Web Pterodactyl : Node.js 24, nginx, php-fpm et une base MariaDB allouée, avec un accès SFTP uniquement (pas de shell SSH). Le déploiement `npm run deploy:prod` cible un VPS : sur LumenWEB, l’installation et les mises à jour sont manuelles.
+
+1. **Préparer le slot** : créez ou ouvrez le slot Web, relevez son domaine public `https://<DOMAINE>` et les identifiants MariaDB fournis par le panel. Le conteneur doit autoriser `shell_exec` côté PHP pour lancer Node.js.
+2. **Construire et configurer sur votre poste** :
+   ```bash
+   npm ci
+   npm run setup:env
+   NEXT_STATIC_EXPORT=1 npm run build
+   ```
+   Dans `.env`, renseignez `NODE_ENV=production`, `APP_ORIGIN=https://<DOMAINE>`, `PUBLIC_SOCKET_URL=https://<DOMAINE>`, `API_PORT=4100`, `DATABASE_URL="mysql://<UTILISATEUR>:<MOT_DE_PASSE_BASE>@<HOTE_BASE>:<PORT_BASE>/<BASE>"` (mot de passe encodé en pourcent), `JWT_SECRET`, `APP_ENCRYPTION_KEY`, `OWNER_EMAIL` et `OWNER_PASSWORD` (12 caractères minimum, majuscule, minuscule, chiffre, caractère spécial).
+3. **Envoyer les fichiers par SFTP** (racine du conteneur = `/home/container`) :
+   - `apps/web/out/*` → `webroot/redcore-web/` ;
+   - le dépôt (hors `node_modules`, `.git` et `.next`) → `app/`, avec `app/.env` en droits `0600` ;
+   - puis, via un script PHP temporaire protégé, exécutez dans `/home/container/app` avec `HOME=/home/container` : `npm ci`, `npm run prisma:generate`, `npm run db:deploy` et `npm run db:seed`. N’utilisez pas `npx` : il ne voit pas les binaires locaux dans ce conteneur.
+4. **Démarrer l’API et publier** : créez `webroot/rc-boot.php`, qui lance `node apps/api/dist/main.js` depuis `/home/container/app` avec `HOME=/home/container` et `API_PORT=4100`, protégé par un verrou anti-tempête et appelé par nginx quand l’API ne répond pas. Configurez ensuite le bloc nginx du slot : proxy `/api/` vers l’API sur son port interne, réécritures `/players/<id>` et `/servers/<id>` vers les fichiers sentinelles, en-têtes de sécurité, puis `nginx -s reload -c /home/container/config/nginx.conf`.
+5. **Mettre à jour** : remplacez les fichiers de `webroot/redcore-web/` et de `app/` par les nouveaux builds (dossiers `.old-*` conservés), exécutez les migrations si besoin, redémarrez l’API et vérifiez `https://<DOMAINE>/api/health`. Le retour d’expérience détaillé du conteneur LumenWEB (bootstrap PHP, nginx, verrous et pièges) est dans [docs/DEPLOYMENT-LUMENWEB.md](docs/DEPLOYMENT-LUMENWEB.md).
+
+### Vérification après installation
+
+| Service | URL publique |
 | --- | --- |
-| Interface | http://localhost:3000 |
-| API | http://localhost:4000/api |
-| Documentation OpenAPI | http://localhost:4000/api/docs |
-| Santé | http://localhost:4000/api/health |
+| Interface | `https://<DOMAINE>` |
+| API | `https://<DOMAINE>/api` |
+| Documentation OpenAPI | `https://<DOMAINE>/api/docs` |
+| Santé | `https://<DOMAINE>/api/health` |
 
-Le navigateur n’appelle **que** l’origine Next.js : `/api/*` est réécrit vers NestJS (`apps/web/next.config.ts`). Les cookies restent donc de première partie.
+- `GET https://<DOMAINE>/api/health` doit répondre `200` avec `status: ok` et `database: up`.
+- Connectez-vous sur `https://<DOMAINE>/login` avec `OWNER_EMAIL` / `OWNER_PASSWORD`, puis changez le mot de passe.
+- Copiez `addon/redcore` dans `garrysmod/addons/redcore` du serveur Garry’s Mod, renseignez l’URL publique de l’API et le jeton agent, puis rechargez la carte. Voir [docs/ADDON.md](docs/ADDON.md).
 
-### Base de données locale portable
-
-Le dépôt a été développé sans Docker ni service MySQL système. En local uniquement (dossier `.tools/` ignoré par Git, non fourni dans le dépôt), une instance MariaDB portable peut être lancée ainsi :
-
-```bash
-.tools/mariadb-11.4.5-winx64/bin/mysqld.exe \
-  --datadir=.tools/mariadb-11.4.5-winx64/data \
-  --port=3307 --bind-address=127.0.0.1
-```
-
-`DATABASE_URL` pointe alors sur `127.0.0.1:3307/redcore`.
+En production, nginx sert l’export statique et transmet `/api/*` à l’API NestJS ; les cookies restent donc de première partie.
 
 ### Variables d’environnement
 
