@@ -1,4 +1,10 @@
-# Déploiement REDCORE sur LumenWEB (Pterodactyl) — état réel
+# Déploiement REDCORE sur LumenWEB (Pterodactyl) — document historique obsolète
+
+> **Archive historique — ne plus utiliser pour la production.** Depuis le
+> 17 décembre 2026, REDCORE tourne sur le VPS `RedCore-Nexou`
+> (`https://redcore.bl-host.fr`) avec SSH, systemd et nginx. La procédure
+> actuelle est dans [DEPLOYMENT.md](DEPLOYMENT.md). Ce document conserve
+> l'historique de l'ancien conteneur LumenWEB (`redcore.bl-host.site`).
 
 Cible : **https://redcore.bl-host.site** (slot `Web | Redcore`, node
 `kdevnode.bl-host.fr`). Le site DUC en production sur le même slot reste

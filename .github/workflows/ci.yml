@@ -30,7 +30,7 @@ jobs:
           DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/redcore
         run: npm run prisma:generate
 
-      - name: Tests (shared, API, addon)
+      - name: Tests (shared, API, addon, deploiement)
         run: npm test
 
       - name: Typecheck

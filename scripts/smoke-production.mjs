@@ -3,7 +3,7 @@ import path from 'node:path';
 
 loadEnv({ path: path.resolve(process.cwd(), '.env'), quiet: true });
 
-const baseUrl = (process.env.REDCORE_URL || 'https://redcore.bl-host.site').replace(/\/+$/, '');
+const baseUrl = (process.env.REDCORE_URL || 'https://redcore.bl-host.fr').replace(/\/+$/, '');
 const ownerEmail = process.env.REDCORE_OWNER_EMAIL || process.env.OWNER_EMAIL;
 const ownerPassword = process.env.REDCORE_OWNER_PASSWORD || process.env.OWNER_PASSWORD;
 

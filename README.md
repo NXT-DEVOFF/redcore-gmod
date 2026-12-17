@@ -95,8 +95,8 @@ Vérifié localement le 16 décembre 2026 :
 | Audit espace joueur | `scripts/audit-player-auth.mjs` : **36/36** contrôles, stable sur 5 exécutions consécutives |
 | Export statique web | **68 pages** générées, dont `/portal`, `/compte` et `/modules/steam-accounts` |
 | Navigateur réel (Chrome) | **11/11** vérifications de `/compte` et **7/7** pour le lien dossier joueur ↔ registre |
-| Production | Dernier déploiement documenté : 13 novembre 2026, 27 modules `live` (Pterodactyl et Discord actifs) ; les 42 modules locaux ne sont pas encore déployés |
-| Addon Garry's Mod | **0.2.5** dans le dépôt ; **0.2.3** en cours d’exécution (agent en ligne, heartbeats HTTP 200 vérifiés le 16 décembre 2026 ; 0.2.5 chargée au prochain redémarrage du serveur GMod) |
+| Production | VPS `RedCore-Nexou` (`https://redcore.bl-host.fr`) : site statique, API, systemd, nginx et 42 modules `live` déployés le 17 décembre 2026 |
+| Addon Garry's Mod | **0.2.5** dans le dépôt ; **0.2.4** en cours d’exécution (agent en ligne, heartbeats HTTP 200 vérifiés le 17 décembre 2026 ; 0.2.5 chargée au prochain redémarrage du serveur GMod) |
 
 ---
 
@@ -324,10 +324,11 @@ Le seed crée un compte propriétaire à partir de `OWNER_EMAIL` / `OWNER_PASSWO
 | `npm run gmod:seed -- --type BAN` | Crée une sanction de recette sur le SteamID de test (jamais en production) |
 | `npm run gmod:verify` | Vérifie l’agent, les sanctions, les commandes et les détections du serveur TEST |
 | `npm run gmod:cleanup` | Lève les sanctions `[RECETTE-GMOD]` et nettoie la recette |
-| `npm run deploy:package` | Construit et archive (ZIP POSIX) sans toucher à la production |
-| `npm run deploy:prod` | Build, refus si des migrations sont en attente, upload SFTP, bascule atomique, redémarrage de l’API, contrôle de `/api/health`, purge des sauvegardes au-delà de deux générations ; rollback automatique si la santé échoue |
-| `npm run deploy:rollback [-- --stamp=<horodatage>]` | Restaure la sauvegarde précédente, redémarre l’API et revérifie la santé |
+| `npm run deploy:package` | Construit et archive (tar.gz POSIX) sans toucher à la production |
+| `npm run deploy:prod` | Build, refus si des migrations sont en attente, connexion SSH au VPS, transfert SFTP, bascule atomique avec sauvegardes `.old-*`, redémarrage systemd de `redcore-api`, rechargement nginx, contrôle de `/api/health` et `/login`, purge des sauvegardes au-delà de deux générations ; rollback automatique si la santé échoue |
+| `npm run deploy:rollback [-- --stamp=<horodatage>]` | Restaure la sauvegarde précédente, redémarre l’API, recharge nginx et revérifie la santé |
 | `npm run deploy:backups` | Liste les points de retour disponibles côté production |
+| `npm run test:deploy` | Teste localement les archives, les scripts distants et le rollback, sans SSH |
 | `npm run setup:env` | Crée `.env` avec les secrets générés |
 
 La procédure de déploiement et de rollback est détaillée dans [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) (§6 et §7) ; les variables `DEPLOY_*` sont listées dans `.env.example` et ne doivent jamais être versionnées. Le kit de recette GMod est décrit dans [docs/GMOD-ACCEPTANCE.md](docs/GMOD-ACCEPTANCE.md).
@@ -374,7 +375,7 @@ Détails et limites : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Limites connues
 
-- **Déploiement** : le build local (42 modules `live`) n’est pas encore déployé en production ; le dernier déploiement documenté date du 13 novembre 2026 (27 modules `live`). Le portail `/portal`, l’espace joueur `/compte`, le registre Steam, les récompenses et les autres modules locaux restent à déployer.
+- **Déploiement** : le VPS de production est mis à jour par `npm run deploy:prod` (SSH, systemd, nginx) ; les migrations Prisma restent manuelles, avec sauvegarde de la base avant, et le script refuse de basculer tant qu’elles sont en attente.
 - **Validation Garry's Mod réelle** : les actions avec un joueur (sanctions à la connexion, jail/warn, menu Derma, `give_money`, `give_item` et `give_vehicle`) et les détecteurs anticheat n’ont pas été validés en jeu. Les actions automatiques anticheat restent désactivées par défaut.
 - **Discord** : la liaison Discord et `/redcore serveur` sont validées en production. Les sous-commandes `/redcore sanctions`, `/redcore joueur` et `/redcore liaison`, ainsi que le refus d’un membre sans permission, sont validés localement et restent à tester dans le client réel avec un second compte. Voir [docs/DISCORD.md](docs/DISCORD.md).
 - **Console Pterodactyl** : le streaming WebSocket du panel n’est pas branché ; la console affiche les lignes remontées par l’agent.
