@@ -119,7 +119,10 @@ dofile("addon/redcore/lua/redcore/sv_screen.lua")
 
 assert(networkStrings["redcore_screen_req"], "reseau redcore_screen_req enregistre")
 assert(networkStrings["redcore_screen_res"], "reseau redcore_screen_res enregistre")
+assert(networkStrings["redcore_screen_load"], "reseau redcore_screen_load enregistre")
+assert(networkStrings["redcore_screen_stop"], "reseau redcore_screen_stop enregistre")
 assert(receives["redcore_screen_res"] ~= nil, "reception redcore_screen_res enregistree")
+assert(receives["redcore_screen_load"] ~= nil, "reception redcore_screen_load enregistree")
 
 local function reset(nowStart)
     now = nowStart or 100
@@ -232,9 +235,15 @@ assert(sentNet[2].message.values[1].value ~= requestId, "nouvel identifiant apre
 
 jsonMap["EMPTY"] = { requests = {} }
 getCalls[3].callback(200, "EMPTY")
+assert(
+    #sentNet == 3
+        and sentNet[3].message.name == "redcore_screen_stop"
+        and sentNet[3].ply == target,
+    "arret de l'observation notifie au joueur"
+)
 now = now + 1.2
 tick()
-assert(#sentNet == 2, "aucune capture apres arret de l'observation")
+assert(#sentNet == 3, "aucune capture apres arret de l'observation")
 
 -- 2. Reponse multi-morceaux, desordre, doublon, upload et blocage pendant l'envoi.
 local multiRequestId = observe(100)
@@ -265,7 +274,10 @@ tick()
 assert(#sentNet == 1, "aucune nouvelle capture pendant l'upload")
 postCalls[1].callback(200, '{"ok":true}')
 tick()
-assert(#sentNet == 2, "nouvelle capture apres fin de l'upload")
+assert(#sentNet == 1, "delai adapte apres un envoi lent")
+now = now + 0.75
+tick()
+assert(#sentNet == 2, "nouvelle capture apres fin de l'upload et delai adapte")
 
 -- 3. Rejets du protocole : chaque charge est valide par ailleurs pour cibler le controle teste.
 local function rejected(label, fn)
@@ -460,5 +472,66 @@ resumeCall.callback(200, "OBSERVED")
 assert(#target.chats == 2, "le joueur est de nouveau averti a la reprise")
 tick()
 assert(#sentNet == sentAfterFailures + 1, "capture relancee apres reprise")
+
+-- 6. Cadence adaptative : un envoi lent espace les captures, un envoi rapide revient vers 0,5 s.
+local slowRequestId = observe(100)
+local validSlow = jpegPayload(100, "S")
+deliver(target, slowRequestId, 1920, 1080, #validSlow, 1, 1, validSlow)
+now = 100.9
+postCalls[1].callback(200, '{"ok":true}')
+tick()
+assert(#sentNet == 1, "aucune capture immediate apres un envoi lent")
+now = 101.3
+tick()
+assert(#sentNet == 1, "delai de refroidissement respecte")
+now = 101.7
+tick()
+assert(#sentNet == 2, "capture suivante apres le delai adapte")
+
+-- Envoi rapide (0,2 s) : le delai diminue progressivement sans repasser sous 0,5 s.
+deliver(target, sentNet[2].message.values[1].value, 1920, 1080, #validSlow, 1, 1, validSlow)
+now = 101.9
+postCalls[2].callback(200, '{"ok":true}')
+tick()
+assert(#sentNet == 2, "capture suivante pas encore autorisee")
+now = 102.3
+tick()
+assert(#sentNet == 3, "capture suivante apres un envoi rapide")
+
+-- 7. Un echec HTTP augmente le delai et repart de la fin de la tentative.
+local failRequestId = observe(100)
+deliver(target, failRequestId, 1920, 1080, #valid100, 1, 1, valid100)
+postCalls[1].callback(500, 'erreur')
+tick()
+assert(#sentNet == 1, "aucune capture immediate apres un echec HTTP")
+now = now + 0.6
+tick()
+assert(#sentNet == 1, "delai augmente apres un echec HTTP")
+now = now + 0.15
+tick()
+assert(#sentNet == 2, "capture relancee apres le delai d'echec")
+
+-- 8. Signal de charge client : une capture lente espace les captures et bloque la reprise rapide.
+local loadRequestId = observe(100)
+readQueue = { 40 }
+receives["redcore_screen_load"](nil, target)
+local validLoad = jpegPayload(100, "T")
+deliver(target, loadRequestId, 1920, 1080, #validLoad, 1, 1, validLoad)
+postCalls[1].callback(200, '{"ok":true}')
+tick()
+assert(#sentNet == 1, "aucune capture immediate apres une capture lente")
+now = 100.6
+tick()
+assert(#sentNet == 1, "delai adapte a la charge client respecte")
+now = 100.8
+tick()
+assert(#sentNet == 2, "capture suivante apres une capture lente")
+
+-- Un signal d'un joueur non observe ou sous le seuil est ignore.
+readQueue = { 40 }
+receives["redcore_screen_load"](nil, intruder)
+readQueue = { 5 }
+receives["redcore_screen_load"](nil, target)
+assert(#sentNet == 2, "signaux de charge ignores sans effet")
 
 print("SV_SCREEN_TESTS_OK")

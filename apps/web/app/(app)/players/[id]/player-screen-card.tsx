@@ -8,6 +8,12 @@ import { formatBytes, formatRelative } from '@/lib/format';
 import { useToast } from '@/components/toast';
 import { Badge, Button, Card, CardBody, CardHeader, InlineNotice } from '@/components/ui';
 
+/** Le flux est pousse par l'agent toutes les ~0,5 s : sonder plus vite reduit la latence. */
+const POLL_INTERVAL_MS = 250;
+const ERROR_RETRY_MS = 2000;
+const LEASE_RENEW_MS = 4000;
+const STALL_TIMEOUT_MS = 10000;
+
 interface ScreenFrame {
   imageBase64: string;
   mimeType: string;
@@ -15,6 +21,7 @@ interface ScreenFrame {
   width: number | null;
   height: number | null;
   bytes: number;
+  revision: number;
 }
 
 interface ScreenResponse {
@@ -22,6 +29,8 @@ interface ScreenResponse {
   serverId: string | null;
   frame: ScreenFrame | null;
   frameTtlSec: number;
+  revision: number;
+  unchanged: boolean;
 }
 
 export interface PlayerScreenCardProps {
@@ -44,31 +53,74 @@ export function PlayerScreenCard({
   const toast = useToast();
   const [watching, setWatching] = React.useState(false);
   const [screen, setScreen] = React.useState<ScreenResponse | null>(null);
+  const [displayedFrame, setDisplayedFrame] = React.useState<ScreenFrame | null>(null);
   const [screenBusy, setScreenBusy] = React.useState(false);
   const [screenError, setScreenError] = React.useState<string | null>(null);
   const [screenTimedOut, setScreenTimedOut] = React.useState(false);
+  const revisionRef = React.useRef(0);
 
   React.useEffect(() => {
     if (!watching) return undefined;
+    revisionRef.current = 0;
     let cancelled = false;
+    let inFlight = false;
+    let pollTimer: number | null = null;
 
-    const refresh = async () => {
-      if (document.visibilityState !== 'visible') return;
+    function schedule(delay: number): void {
+      if (cancelled) return;
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
+      pollTimer = window.setTimeout(() => {
+        pollTimer = null;
+        void refresh();
+      }, delay);
+    }
+
+    async function refresh(): Promise<void> {
+      if (cancelled || inFlight) return;
+      if (document.visibilityState !== 'visible') {
+        schedule(POLL_INTERVAL_MS);
+        return;
+      }
+      inFlight = true;
+      let delay = POLL_INTERVAL_MS;
       try {
-        const response = await api<ScreenResponse>(`/players/${playerId}/screen`);
+        const since = revisionRef.current;
+        const response = await api<ScreenResponse>(
+          `/players/${playerId}/screen${since > 0 ? `?since=${since}` : ''}`,
+        );
         if (cancelled) return;
-        setScreen(response);
         if (!response.online) {
           setWatching(false);
+          setScreen(null);
+          setDisplayedFrame(null);
           setScreenError('Le joueur s’est déconnecté : observation arrêtée.');
+          return;
+        }
+        const revision = response.revision;
+        // Reponse "unchanged" : on garde l'image deja affichee sans la retransferer.
+        // La revision initiale est horodatee cote API : un redemarrage ne
+        // reutilise pas les revisions precedentes.
+        if (response.frame && !response.unchanged) {
+          revisionRef.current = revision;
+          setScreen(response);
+          setScreenError(null);
+        } else if (revision > 0) {
+          revisionRef.current = revision;
         }
       } catch (caught) {
-        if (!cancelled) setScreenError(errorMessage(caught));
+        if (!cancelled) {
+          setScreenError(errorMessage(caught));
+          // En cas d'erreur, on espace les tentatives pour ne pas marteler l'API.
+          delay = ERROR_RETRY_MS;
+        }
+      } finally {
+        inFlight = false;
+        if (!cancelled) schedule(delay);
       }
-    };
+    }
 
     const renew = async () => {
-      if (document.visibilityState !== 'visible') return;
+      if (cancelled || document.visibilityState !== 'visible') return;
       try {
         await api(`/players/${playerId}/screen/watch`, {
           method: 'POST',
@@ -79,15 +131,26 @@ export function PlayerScreenCard({
       }
     };
 
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible' || inFlight) return;
+      if (pollTimer !== null) {
+        window.clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+      void refresh();
+      void renew();
+    };
+
     void renew();
     void refresh();
-    const frameTimer = window.setInterval(() => void refresh(), 1000);
-    const leaseTimer = window.setInterval(() => void renew(), 4000);
+    const leaseTimer = window.setInterval(() => void renew(), LEASE_RENEW_MS);
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
       cancelled = true;
-      window.clearInterval(frameTimer);
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
       window.clearInterval(leaseTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
       // Relâche immédiatement l'observation ; le bail serveur expire aussi seul.
       void fetch(apiUrl(`/players/${playerId}/screen/watch`), {
         method: 'POST',
@@ -104,25 +167,57 @@ export function PlayerScreenCard({
       setScreenTimedOut(false);
       return undefined;
     }
-    if (screen?.frame) {
-      setScreenTimedOut(false);
-      return undefined;
-    }
-    const timer = window.setTimeout(() => setScreenTimedOut(true), 10000);
+    setScreenTimedOut(false);
+    // Relance le compte a rebours a chaque nouvelle image : signale un flux en pause.
+    const timer = window.setTimeout(() => setScreenTimedOut(true), STALL_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
-  }, [watching, screen?.frame?.capturedAt]);
+  }, [watching, screen?.frame?.revision]);
+
+  // Decode la nouvelle image hors ecran avant de l'afficher : pas de flash noir
+  // ni de clignotement entre deux images, et l'image precedente reste visible.
+  React.useEffect(() => {
+    const frame = screen?.frame;
+    if (!watching || !frame) return undefined;
+    let cancelled = false;
+    let settled = false;
+    const reveal = () => {
+      if (cancelled || settled) return;
+      settled = true;
+      setDisplayedFrame(frame);
+    };
+    const image = new Image();
+    image.onload = reveal;
+    image.onerror = () => {
+      if (cancelled || settled) return;
+      settled = true;
+      setScreenError('Impossible d’afficher la dernière image reçue.');
+    };
+    image.src = `data:${frame.mimeType};base64,${frame.imageBase64}`;
+    if (typeof image.decode === 'function') {
+      void image.decode().then(reveal).catch(() => undefined);
+    }
+    return () => {
+      cancelled = true;
+      image.onload = null;
+      image.onerror = null;
+    };
+  }, [watching, screen?.frame]);
 
   // Si l'agent devient hors ligne ou obsolete pendant l'observation, on l'arrete.
   React.useEffect(() => {
     if (agentReady || !watching) return;
     setWatching(false);
     setScreen(null);
+    setDisplayedFrame(null);
+    revisionRef.current = 0;
     setScreenError(
       `Observation arrêtée : l’agent GMod doit être en ligne avec la version ${MIN_AGENT_VERSION} ou plus.`,
     );
   }, [agentReady, watching]);
 
-  const screenSrc = screen?.frame ? `data:${screen.frame.mimeType};base64,${screen.frame.imageBase64}` : null;
+  const screenSrc = displayedFrame
+    ? `data:${displayedFrame.mimeType};base64,${displayedFrame.imageBase64}`
+    : null;
 
   const startScreen = async () => {
     if (!online || !agentReady) return;
@@ -134,7 +229,9 @@ export function PlayerScreenCard({
         method: 'POST',
         body: JSON.stringify({ active: true }),
       });
+      revisionRef.current = 0;
       setScreen(null);
+      setDisplayedFrame(null);
       setWatching(true);
       void onChanged?.();
     } catch (caught) {
@@ -158,6 +255,8 @@ export function PlayerScreenCard({
     } finally {
       setWatching(false);
       setScreen(null);
+      setDisplayedFrame(null);
+      revisionRef.current = 0;
       setScreenError(null);
       setScreenTimedOut(false);
       setScreenBusy(false);
@@ -175,13 +274,13 @@ export function PlayerScreenCard({
         }
         subtitle={
           watching
-            ? 'Flux d’images JPEG (environ 1 image/s), visible uniquement sur cette page.'
+            ? 'Flux JPEG adaptatif (jusqu’à ~2 images/s), visible uniquement sur cette page.'
             : 'Observation à la demande, réservée aux porteurs de la permission players.screen.'
         }
         action={
           watching ? (
-            <Badge tone="success" dot>
-              En direct
+            <Badge tone={screenTimedOut ? 'warning' : 'success'} dot>
+              {screenTimedOut ? 'Flux en pause' : 'En direct'}
             </Badge>
           ) : null
         }
@@ -201,7 +300,13 @@ export function PlayerScreenCard({
 
         <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg border border-line bg-black">
           {watching && screenSrc ? (
-            <img src={screenSrc} alt={`Écran en jeu de ${playerName}`} className="h-full w-full object-contain" />
+            <img
+              src={screenSrc}
+              alt={`Écran en jeu de ${playerName}`}
+              className="h-full w-full select-none object-contain"
+              draggable={false}
+              decoding="async"
+            />
           ) : watching ? (
             <div className="px-6 text-center">
               <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-line-strong border-t-accent" />
@@ -253,18 +358,20 @@ export function PlayerScreenCard({
         </div>
 
         {screenError ? <InlineNotice tone="danger">{screenError}</InlineNotice> : null}
-        {watching && screenTimedOut && !screen?.frame ? (
+        {watching && screenTimedOut ? (
           <InlineNotice tone="warning">
-            Aucune image reçue pour le moment. Vérifiez que le serveur exécute bien l’addon REDCORE {MIN_AGENT_VERSION},
-            que le joueur a le menu Échap fermé et que la capture ne dépasse pas la taille maximale (580 Ko).
+            {screen?.frame
+              ? `Aucune nouvelle image depuis ${STALL_TIMEOUT_MS / 1000} s. La dernière image reste affichée. Vérifiez que le joueur est en jeu avec le menu Échap fermé et que l’agent exécute l’addon REDCORE ${MIN_AGENT_VERSION}.`
+              : `Aucune image reçue pour le moment. Vérifiez que le serveur exécute bien l’addon REDCORE ${MIN_AGENT_VERSION}, que le joueur a le menu Échap fermé et que la capture ne dépasse pas la taille maximale (580 Ko).`}
           </InlineNotice>
         ) : null}
 
         <p className="text-[11px] leading-relaxed text-faint">
-          Le joueur reçoit un message en jeu et un bandeau pendant l’observation. Les images sont éphémères
-          (mémoire serveur, jamais enregistrées) et chaque observation est inscrite au journal d’audit.
-          Limite : les incrustations Steam/Discord ne sont pas capturées et l’image reste noire si le menu
-          Échap est ouvert.
+          Le joueur reçoit un message en jeu et un bandeau pendant l’observation. Le rythme et la qualité de la
+          capture s’adaptent automatiquement pour limiter l’impact sur sa machine et sa connexion. Les images
+          sont éphémères (mémoire serveur, jamais enregistrées) et chaque observation est inscrite au journal
+          d’audit. Limite : les incrustations Steam/Discord ne sont pas capturées et l’image reste noire si le
+          menu Échap est ouvert.
         </p>
       </CardBody>
     </Card>

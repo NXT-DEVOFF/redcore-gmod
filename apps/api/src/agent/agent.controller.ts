@@ -139,6 +139,9 @@ export class AgentController {
 
   @Post('screens')
   @HttpCode(200)
+  // Une image toutes les 0,5 s max par joueur observe : 3000/min couvre
+  // jusqu'a 25 observations simultanees sur un meme serveur de jeu.
+  @Throttle({ default: { limit: 3000, ttl: 60_000 } })
   @ApiOperation({ summary: "Derniere image d'ecran en jeu d'un joueur observe" })
   async screenFrame(@Req() request: RequestWithUser, @Body() dto: AgentScreenFrameDto) {
     return this.playerScreen.ingestFrame(this.context(request).id, dto);

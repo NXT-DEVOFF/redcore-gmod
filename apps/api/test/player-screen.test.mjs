@@ -18,6 +18,7 @@ const { BadRequestException } = require('@nestjs/common');
 const { PlayerScreenService } = require('../dist/players/player-screen.service.js');
 const { PERMISSIONS_KEY } = require('../dist/common/decorators/permissions.decorator.js');
 const { PlayersController } = require('../dist/players/players.controller.js');
+const { AgentController } = require('../dist/agent/agent.controller.js');
 
 const PLAYER_ID = 'player-1';
 const SERVER_ID = 'server-1';
@@ -84,9 +85,11 @@ function makeHarness({ online = true, agentVersion = '0.2.5', snapshotVersion = 
     });
   }
 
+  let playerLookups = 0;
   const prisma = {
     player: {
       findUnique: async ({ where }) => {
+        playerLookups += 1;
         const player = players.get(where.id);
         return player ? { ...player } : null;
       },
@@ -106,7 +109,7 @@ function makeHarness({ online = true, agentVersion = '0.2.5', snapshotVersion = 
   };
 
   const service = new PlayerScreenService(prisma, liveState, audit);
-  return { service, audits };
+  return { service, audits, playerLookups: () => playerLookups };
 }
 
 function jpegFrame(overrides = {}) {
@@ -137,6 +140,8 @@ test('bail actif : image diffusee au seul observateur et audit watch', async () 
     serverId: SERVER_ID,
     frame: null,
     frameTtlSec: FRAME_TTL_SEC,
+    revision: 0,
+    unchanged: false,
   });
   assert.deepEqual(service.agentRequests(SERVER_ID), {
     requests: [],
@@ -173,6 +178,8 @@ test('bail actif : image diffusee au seul observateur et audit watch', async () 
 
   assert.deepEqual(service.ingestFrame(SERVER_ID, jpegFrame()), { ok: true, stored: true });
   const viewer = await service.getScreen(PLAYER_ID, STAFF_A);
+  const viewerRevision = viewer.revision;
+  assert.ok(Number.isInteger(viewerRevision) && viewerRevision > 1_000_000_000_000);
   assert.equal(viewer.online, true);
   assert.equal(viewer.serverId, SERVER_ID);
   assert.deepEqual(viewer.frame, {
@@ -182,7 +189,10 @@ test('bail actif : image diffusee au seul observateur et audit watch', async () 
     width: 1920,
     height: 1080,
     bytes: JPEG_RAW.length,
+    revision: viewerRevision,
   });
+  assert.equal(viewer.revision, viewerRevision);
+  assert.equal(viewer.unchanged, false);
 
   // Sans bail actif pour cet acteur, l'image reste inaccessible.
   const otherStaff = await service.getScreen(PLAYER_ID, STAFF_B);
@@ -219,6 +229,8 @@ test('renouvellement et expiration : bail prolonge, un seul audit watch, expirat
     serverId: SERVER_ID,
     frame: null,
     frameTtlSec: FRAME_TTL_SEC,
+    revision: 0,
+    unchanged: false,
   });
   assert.equal(audits.length, 2);
   assert.deepEqual(audits[1], {
@@ -339,6 +351,8 @@ test('joueur hors ligne ou inconnu : refus explicite et aucun audit', async () =
     serverId: null,
     frame: null,
     frameTtlSec: FRAME_TTL_SEC,
+    revision: 0,
+    unchanged: false,
   });
   assert.deepEqual(offline.service.agentRequests(SERVER_ID), {
     requests: [],
@@ -439,6 +453,54 @@ test('ingestion image : format, taille, signature et metadonnees validees', asyn
   assert.equal(audits.length, 1);
 });
 
+test('since : reponse allegee sans image inchangee, nouvelle revision apres ingestion', async () => {
+  const { service, playerLookups } = makeHarness();
+  await service.watch(PLAYER_ID, true, STAFF_A, CONTEXT);
+  assert.equal(service.ingestFrame(SERVER_ID, jpegFrame()).stored, true);
+  const lookupsBeforePoll = playerLookups();
+  const first = await service.getScreen(PLAYER_ID, STAFF_A);
+  const firstRevision = first.revision;
+  // Base horodatee : une nouvelle instance API ne reutilise pas les petites revisions.
+  assert.ok(Number.isInteger(firstRevision) && firstRevision > 1_000_000_000_000);
+  assert.equal(first.unchanged, false);
+  assert.equal(first.frame.revision, firstRevision);
+
+  const compact = await service.getScreen(PLAYER_ID, STAFF_A, firstRevision);
+  assert.equal(playerLookups(), lookupsBeforePoll, 'les polls successifs ne relisent pas la base');
+  assert.deepEqual(compact, {
+    online: true,
+    serverId: SERVER_ID,
+    frame: null,
+    frameTtlSec: FRAME_TTL_SEC,
+    revision: firstRevision,
+    unchanged: true,
+  });
+
+  nowMs += 500;
+  const secondBase64 = Buffer.concat([
+    Buffer.from([0xff, 0xd8, 0xff]),
+    Buffer.alloc(125, 0x44),
+  ]).toString('base64');
+  assert.equal(service.ingestFrame(SERVER_ID, jpegFrame({ image: secondBase64 })).stored, true);
+  const second = await service.getScreen(PLAYER_ID, STAFF_A, firstRevision);
+  const secondRevision = firstRevision + 1;
+  assert.equal(second.revision, secondRevision);
+  assert.equal(second.unchanged, false);
+  assert.equal(second.frame.revision, secondRevision);
+  assert.equal(second.frame.imageBase64, secondBase64);
+
+  // Une revision inconnue ou absente renvoie toujours l'image courante.
+  assert.equal((await service.getScreen(PLAYER_ID, STAFF_A, 999)).frame.revision, secondRevision);
+  assert.equal((await service.getScreen(PLAYER_ID, STAFF_A, null)).frame.revision, secondRevision);
+
+  // Sans bail actif, aucune image ni revision n'est exposee.
+  await service.watch(PLAYER_ID, false, STAFF_A, CONTEXT);
+  const stopped = await service.getScreen(PLAYER_ID, STAFF_A, secondRevision);
+  assert.equal(stopped.frame, null);
+  assert.equal(stopped.revision, 0);
+  assert.equal(stopped.unchanged, false);
+});
+
 test('controleur joueurs : observation reservee a la permission players.screen', () => {
   for (const method of ['watchScreen', 'screenFrame']) {
     assert.deepEqual(
@@ -447,4 +509,29 @@ test('controleur joueurs : observation reservee a la permission players.screen',
       `${method} doit exiger players.screen`,
     );
   }
+});
+
+test('controleur joueurs : since transmis uniquement si entier positif valide', async () => {
+  const calls = [];
+  const controller = new PlayersController(
+    {},
+    {
+      getScreen: async (...args) => {
+        calls.push(args);
+        return args;
+      },
+    },
+  );
+  await controller.screenFrame(PLAYER_ID, STAFF_A, '12');
+  await controller.screenFrame(PLAYER_ID, STAFF_A, 'abc');
+  await controller.screenFrame(PLAYER_ID, STAFF_A, '-3');
+  await controller.screenFrame(PLAYER_ID, STAFF_A, undefined);
+  assert.deepEqual(calls.map((call) => call[2]), [12, null, null, null]);
+});
+
+test('quotas : polling ecran et envoi agent compatibles avec 2 images/s', () => {
+  // Cle de metadonnees posee par le decorateur @Throttle de @nestjs/throttler.
+  const key = 'THROTTLER:LIMITdefault';
+  assert.equal(Reflect.getMetadata(key, PlayersController.prototype.screenFrame), 1200);
+  assert.equal(Reflect.getMetadata(key, AgentController.prototype.screenFrame), 3000);
 });

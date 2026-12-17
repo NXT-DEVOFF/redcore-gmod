@@ -211,11 +211,17 @@ et actions automatiques testées avant activation.
 ### Livré — Écran en jeu et actions joueur (16 décembre 2026)
 
 - Dossier joueur `/players/[id]` : carte « Écran en jeu » avec lecture d'images JPEG
-  (environ 1 image/s) demandée par le staff autorisé (`players.screen`, ADMIN et
-  MODERATOR par défaut ; OWNER conserve le joker). L'agent 0.2.5 interroge
-  `GET /api/agent/screen-requests`, demande une capture au client ciblé via
-  `PostRender` + `render.Capture` (JPEG qualité 50, 38 en 4K), reçoit l'image par
-  morceaux `net` (24 Ko, max 580 Ko), la renvoie en base64 à `POST /api/agent/screens`.
+  (jusqu'à environ 2 images/s, flux adaptatif) demandée par le staff autorisé
+  (`players.screen`, ADMIN et MODERATOR par défaut ; OWNER conserve le joker). L'agent
+  0.2.5 interroge `GET /api/agent/screen-requests`, demande une capture au client ciblé
+  via `PostRender` + `render.Capture` (JPEG qualité adaptative 44/34, nouvelle tentative
+  à qualité réduite si l'image dépasse 580 Ko), reçoit l'image par morceaux `net`
+  (24 Ko, max 580 Ko), la renvoie en base64 à `POST /api/agent/screens`. Le client
+  signale les captures de plus de 28 ms ; le serveur ralentit la cadence si la capture
+  ou l'envoi du joueur est lent ou en échec. Le site sonde toutes les 250 ms avec la
+  révision courante (`?since=`) et ne reçoit l'image que lorsqu'elle a changé, puis la
+  décode avant affichage. Le bandeau du joueur reste affiché pendant toute l'observation
+  et disparaît sur arrêt explicite du serveur (délai de secours de 16 s).
 - Images uniquement en mémoire dans l'API (`PlayerScreenService`, bail d'observation de
   15 s renouvelé toutes les 4 s, image diffusée moins de 10 s), jamais en base ni sur
   disque. Le joueur reçoit un message chat et un bandeau HUD pendant l'observation ;

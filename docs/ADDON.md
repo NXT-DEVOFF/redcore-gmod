@@ -82,7 +82,7 @@ qu'une seule fois. Ne le placez jamais dans un fichier client ni dans un dépôt
 | `POST /api/agent/commands/:id/result` | après exécution (réessayé si échec réseau) | `DONE`/`FAILED` + sortie |
 | `GET /api/agent/sanctions` | 5 min | cache local des sanctions actives |
 | `GET /api/agent/screen-requests` | 1 s | joueurs dont l'écran est observé par le staff |
-| `POST /api/agent/screens` | ~1 image/s par joueur observé | image JPEG base64 (mémoire API éphémère) |
+| `POST /api/agent/screens` | ~2 images/s max par joueur observé, ralenti si l'envoi ou la capture est lent | image JPEG base64 (mémoire API éphémère) |
 
 Toutes les requêtes portent `x-redcore-server` et `x-redcore-token`.
 
@@ -161,11 +161,22 @@ de voir l'écran en jeu d'un joueur connecté et d'agir sur lui :
   est alors désactivée et le bandeau renvoie au diagnostic serveur pour les porteurs de
   `servers.view`.
 - **Écran en jeu** (`players.screen`, accordée par défaut à ADMIN et MODERATOR ; OWNER
-  conserve le joker) : bouton « Regarder l'écran » qui demande une capture (~1 image/s)
-  au serveur, lequel la demande au client cible. L'image JPEG est envoyée par morceaux
+  conserve le joker) : bouton « Regarder l'écran » qui demande une capture au serveur
+  (jusqu'à ~2 images/s), lequel la demande au client cible. Le client adapte la qualité
+  JPEG à la résolution, au poids de l'image et au temps de capture, avec une nouvelle
+  tentative immédiate à qualité réduite si l'image dépasse 580 Ko. Une capture de plus
+  de 28 ms est signalée au serveur. Le serveur adapte aussi le rythme : un signal de
+  charge, un envoi lent ou en échec espace les captures pour limiter l'impact sur la
+  machine et la connexion du joueur, puis revient progressivement à 0,5 s. Le site
+  sonde l'API toutes les 250 ms avec la dernière révision reçue : tant que l'image n'a
+  pas changé, l'API répond sans renvoyer l'image, et la nouvelle image est décodée
+  avant affichage pour éviter les clignotements. L'image JPEG est envoyée par morceaux
   (limite net de 64 Ko), transmise à l'API en base64 et conservée uniquement en mémoire
   pendant l'observation (jamais en base ni sur disque). Le suivi s'arrête au clic sur
-  « Arrêter », à la fermeture de la page ou après 15 s sans renouvellement.
+  « Arrêter », à la fermeture de la page ou après 15 s sans renouvellement. Pendant
+  l'observation, le bandeau du joueur reste affiché même si un envoi ralentit ; le
+  serveur lui envoie un arrêt explicite dès que l'observation cesse (délai de secours
+  de 16 s).
 - **Transparence** : le joueur reçoit `Un membre du staff observe votre ecran en jeu.`
   dans son chat et voit un bandeau « Ecran observe par le staff REDCORE » tant que
   l'observation dure. Le début et la fin de l'observation sont inscrits au journal d'audit
@@ -215,7 +226,8 @@ de voir l'écran en jeu d'un joueur connecté et d'agir sur lui :
 
 ## 8. Limites connues
 
-- L'observation de l'écran en jeu (0.2.5) est une capture JPEG à environ 1 image/s,
+- L'observation de l'écran en jeu (0.2.5) est une capture JPEG adaptative (jusqu'à
+  environ 2 images/s, qualité et rythme réduits automatiquement si l'envoi est lourd),
   limitée au staff porteur de `players.screen`, signalée au joueur en jeu et jamais
   conservée. Elle ne capture pas les overlays Steam/Discord et reste noire si le menu
   Échap est ouvert. Elle n'a pas encore été testée avec un vrai client GMod.
@@ -237,13 +249,18 @@ de voir l'écran en jeu d'un joueur connecté et d'agir sur lui :
 - `apps/api/test/player-screen.test.mjs` : bail actif, expiration et renouvellement,
   arrêt manuel, observateurs multiples, TTL des images, refus hors ligne ou joueur
   inconnu, refus d’un agent antérieur à 0.2.5 ou sans version exploitable (409
-  `AGENT_VERSION_UNSUPPORTED`), validation des images, entrées d'audit `player.screen.watch` /
-  `player.screen.stop` et permission `players.screen` du contrôleur ;
+  `AGENT_VERSION_UNSUPPORTED`), validation des images, révisions et réponse allégée
+  `?since=`, entrées d'audit `player.screen.watch` / `player.screen.stop` et permission
+  `players.screen` du contrôleur ;
 - `addon/test/sv_screen.test.lua` : interrogation silencieuse, notification au joueur,
   expiration des demandes, réassemblage des morceaux, rejets (expéditeur, signature,
-  tailles, en-têtes) et envoi vers `/screens` ;
-- `addon/test/cl_screen.test.lua` : capture dans `PostRender`, qualité JPEG 50/38,
-  découpage en morceaux de 24 Ko, bandeau HUD et refus des captures invalides ;
+  tailles, en-têtes), envoi vers `/screens`, arrêt notifié au joueur et cadence adaptative
+  (envoi lent, rapide, en échec ou capture lente signalée par le client) ;
+- `addon/test/cl_screen.test.lua` : capture dans `PostRender`, qualité JPEG adaptative
+  (44 en 1080p, 34 en 4K, baisse sur image lourde, nouvelle tentative si l'image dépasse
+  580 Ko), signal de charge sur capture lente, découpage en morceaux de 24 Ko, bandeau
+  HUD maintenu puis retiré sur arrêt explicite, annulation de l'envoi et refus des
+  captures invalides ;
 - `addon/test/sv_commands.test.lua` : blocage des commandes console multi-lignes,
   préfixes `lua_*`/`redcore_*` et commandes d'arrêt, coordonnées de téléportation
   finies et bornées, nettoyage des véhicules et action de menu en cas d'échec ;
@@ -311,7 +328,7 @@ le signale si une correction a eu lieu.
 | `API HTTP 401` | Jeton révoqué, régénéré sur le site ou serveur mal identifié |
 | `API HTTP 404` | `redcore_api_url` pointe vers une mauvaise base ; l’URL doit être l’origine du site, sans `/api` |
 | `API HTTP 429` | Limiteur de l’API : attendre une minute |
-| Aucune image d'écran | Vérifier que le serveur exécute bien l'addon 0.2.5 (`redcore_status` / version de l'agent), que le joueur est en ligne avec le menu Échap fermé et que le compte staff possède `players.screen`. La capture s'arrête si le joueur se déconnecte ou si l'onglet est masqué (bail de 15 s). |
+| Aucune image d'écran | Vérifier que le serveur exécute bien l'addon 0.2.5 (`redcore_status` / version de l'agent), que le joueur est en ligne avec le menu Échap fermé et que le compte staff possède `players.screen`. La capture s'arrête si le joueur se déconnecte ou si l'onglet est masqué (bail de 15 s) ; le rythme ralentit automatiquement si les envois du joueur sont lents. |
 | `Echec reseau vers ...` | Le serveur GMod ne joint pas `redcore_api_url`. Les échecs des 20 premières secondes (Steam HTTP pas encore prêt) sont silencieux et retentés toutes les 2 s ; au-delà, vérifier la valeur avec `redcore_status` : l’URL de production est `https://redcore.bl-host.fr`, sans `/api` (l’ancien domaine `redcore.bl-host.site` ne répond plus). Vérifier ensuite DNS, HTTPS et pare-feu, puis `redcore_test`. Après modification de `server.cfg` : redémarrer le serveur ou lancer `redcore_restart`. |
 | Menu vide | Agent non configuré (le menu reste utilisable) ou joueur sans groupe staff |
 | Aucune sanction | Table vide côté backend (normal en Phase 1) |

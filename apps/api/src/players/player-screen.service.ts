@@ -15,6 +15,8 @@ import type { AgentScreenFrameDto } from '../agent/dto';
 const WATCH_TTL_MS = 15_000;
 /** Une image plus vieille que ce delai n'est plus diffusee. */
 const FRAME_TTL_MS = 10_000;
+/** Duree de cache de l'identite joueur pour eviter une requete base a chaque poll. */
+const PLAYER_REF_TTL_MS = 30_000;
 /** Limites de la capture JPEG envoyee par l'agent (base64). */
 const MAX_BASE64_CHARS = 800_000;
 const MAX_FRAME_BYTES = 600_000;
@@ -28,6 +30,8 @@ interface StoredFrame {
   width: number | null;
   height: number | null;
   bytes: number;
+  /** Revision monotone (base horodatee) : evite de retransferer une image inchangee, meme apres redemarrage. */
+  revision: number;
 }
 
 interface WatcherLease {
@@ -53,6 +57,7 @@ export interface ScreenFrameView {
   width: number | null;
   height: number | null;
   bytes: number;
+  revision: number;
 }
 
 /**
@@ -66,6 +71,10 @@ export interface ScreenFrameView {
 export class PlayerScreenService {
   private readonly watchers = new Map<string, Map<string, WatcherLease>>();
   private readonly frames = new Map<string, StoredFrame>();
+  private readonly playerRefs = new Map<string, { steamId: string; expiresAt: number }>();
+  // Base horodatee : une nouvelle instance API ne reutilise pas les revisions
+  // d'un processus precedent.
+  private revisionCounter = Date.now();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -108,6 +117,9 @@ export class PlayerScreenService {
     for (const [key, frame] of this.frames) {
       if (now - frame.capturedAt > FRAME_TTL_MS) this.frames.delete(key);
     }
+    for (const [playerId, ref] of this.playerRefs) {
+      if (ref.expiresAt <= now) this.playerRefs.delete(playerId);
+    }
   }
 
   async watch(
@@ -126,6 +138,7 @@ export class PlayerScreenService {
 
     const now = Date.now();
     this.prune(now);
+    this.playerRefs.set(player.id, { steamId: player.steamId, expiresAt: now + PLAYER_REF_TTL_MS });
 
     if (!active) {
       let stopped: WatcherLease | null = null;
@@ -210,45 +223,75 @@ export class PlayerScreenService {
     };
   }
 
-  async getScreen(playerId: string, actor: AuthUser): Promise<{
+  async getScreen(
+    playerId: string,
+    actor: AuthUser,
+    sinceRevision: number | null = null,
+  ): Promise<{
     online: boolean;
     serverId: string | null;
     frame: ScreenFrameView | null;
     frameTtlSec: number;
+    revision: number;
+    unchanged: boolean;
   }> {
-    const player = await this.prisma.player.findUnique({
-      where: { id: playerId },
-      select: { id: true, steamId: true },
-    });
-    if (!player) {
-      throw new NotFoundException({ code: 'PLAYER_NOT_FOUND', message: 'Joueur introuvable.' });
+    const now = Date.now();
+    let steamId: string;
+    const cached = this.playerRefs.get(playerId);
+    if (cached && cached.expiresAt > now) {
+      steamId = cached.steamId;
+    } else {
+      const player = await this.prisma.player.findUnique({
+        where: { id: playerId },
+        select: { id: true, steamId: true },
+      });
+      if (!player) {
+        throw new NotFoundException({ code: 'PLAYER_NOT_FOUND', message: 'Joueur introuvable.' });
+      }
+      steamId = player.steamId;
+      this.playerRefs.set(playerId, { steamId, expiresAt: now + PLAYER_REF_TTL_MS });
     }
 
-    const now = Date.now();
     this.prune(now);
-    const live = this.liveState.findPlayer(player.steamId);
+    const frameTtlSec = FRAME_TTL_MS / 1000;
+    const live = this.liveState.findPlayer(steamId);
     if (!live) {
-      return { online: false, serverId: null, frame: null, frameTtlSec: FRAME_TTL_MS / 1000 };
+      return { online: false, serverId: null, frame: null, frameTtlSec, revision: 0, unchanged: false };
     }
-    const key = this.keyOf(live.serverId, player.steamId);
+    const key = this.keyOf(live.serverId, steamId);
     // Seul un porteur d'un bail d'observation actif recoit l'image : l'acces
     // reste ainsi toujours lie a une entree d'audit player.screen.watch.
     const lease = this.watchers.get(key)?.get(actor.id);
     const frame = lease && lease.expiresAt > now ? this.frames.get(key) ?? null : null;
+    if (!frame) {
+      return { online: true, serverId: live.serverId, frame: null, frameTtlSec, revision: 0, unchanged: false };
+    }
+    if (sinceRevision !== null && sinceRevision > 0 && sinceRevision === frame.revision) {
+      // Le client connait deja cette revision : reponse minuscule sans image.
+      return {
+        online: true,
+        serverId: live.serverId,
+        frame: null,
+        frameTtlSec,
+        revision: frame.revision,
+        unchanged: true,
+      };
+    }
     return {
       online: true,
       serverId: live.serverId,
-      frame: frame
-        ? {
-            imageBase64: frame.imageBase64,
-            mimeType: frame.mimeType,
-            capturedAt: new Date(frame.capturedAt).toISOString(),
-            width: frame.width,
-            height: frame.height,
-            bytes: frame.bytes,
-          }
-        : null,
-      frameTtlSec: FRAME_TTL_MS / 1000,
+      frame: {
+        imageBase64: frame.imageBase64,
+        mimeType: frame.mimeType,
+        capturedAt: new Date(frame.capturedAt).toISOString(),
+        width: frame.width,
+        height: frame.height,
+        bytes: frame.bytes,
+        revision: frame.revision,
+      },
+      frameTtlSec,
+      revision: frame.revision,
+      unchanged: false,
     };
   }
 
@@ -316,6 +359,7 @@ export class PlayerScreenService {
       width: dto.width && dto.width > 0 ? dto.width : null,
       height: dto.height && dto.height > 0 ? dto.height : null,
       bytes: buffer.length,
+      revision: ++this.revisionCounter,
     });
     return { ok: true, stored: true };
   }

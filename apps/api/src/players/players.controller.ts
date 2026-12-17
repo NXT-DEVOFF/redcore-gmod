@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { hasPermission } from '@redcore/shared';
 import { AuditService } from '../common/audit.service';
@@ -61,8 +62,16 @@ export class PlayersController {
 
   @Get(':id/screen')
   @RequirePermissions('players.screen')
-  @ApiOperation({ summary: "Derniere image d'ecran en jeu du joueur (memoire, ephemeres)" })
-  async screenFrame(@Param('id') id: string, @CurrentUser() actor: AuthUser) {
-    return this.screen.getScreen(id, actor);
+  // 4 polls/s par observateur : 1200/min couvre 5 onglets ou membres du staff
+  // derriere une meme adresse IP sans bloquer l'observation.
+  @Throttle({ default: { limit: 1200, ttl: 60_000 } })
+  @ApiOperation({ summary: "Derniere image d'ecran en jeu du joueur (memoire, ephemeres ; ?since= pour eviter de renvoyer une image inchangee)" })
+  async screenFrame(
+    @Param('id') id: string,
+    @CurrentUser() actor: AuthUser,
+    @Query('since') since?: string,
+  ) {
+    const revision = since && /^\d{1,15}$/.test(since) ? Number(since) : null;
+    return this.screen.getScreen(id, actor, revision);
   }
 }

@@ -80,6 +80,7 @@ render = {
 dofile("addon/redcore/lua/redcore/cl_screen.lua")
 
 assert(receives["redcore_screen_req"] ~= nil, "reception redcore_screen_req enregistree")
+assert(receives["redcore_screen_stop"] ~= nil, "reception redcore_screen_stop enregistree")
 assert(hooks["PostRender:RedcoreScreenCapture"] ~= nil, "hook PostRender enregistre")
 assert(hooks["HUDPaint:RedcoreScreenNotice"] ~= nil, "hook HUDPaint enregistre")
 
@@ -108,7 +109,7 @@ assert(#sent == 0, "aucun envoi avant PostRender")
 postRender()
 assert(#captureCalls == 1, "capture declenchee dans PostRender")
 local options = captureCalls[1]
-assert(options.format == "jpeg" and options.quality == 50, "JPEG qualite 50 en 1080p")
+assert(options.format == "jpeg" and options.quality == 44, "JPEG qualite 44 en 1080p")
 assert(
     options.x == 0 and options.y == 0 and options.w == 1920 and options.h == 1080 and options.alpha == false,
     "options de capture"
@@ -166,8 +167,8 @@ request("req-4k")
 postRender()
 assert(#captureCalls == 3, "capture 4K")
 assert(
-    captureCalls[3].quality == 38 and captureCalls[3].w == 3840 and captureCalls[3].h == 2160,
-    "qualite 38 en 4K"
+    captureCalls[3].quality == 34 and captureCalls[3].w == 3840 and captureCalls[3].h == 2160,
+    "qualite 34 en 4K"
 )
 assert(#sent == before4k + 1 and timers["RedcoreScreenSend"] == nil, "unique morceau pour la capture 4K")
 local message4k = sent[#sent]
@@ -242,7 +243,74 @@ end
 assert(table.concat(rebuilt) == bigData, "grande capture reassemblee cote client")
 captureImpl = nil
 
--- 4. Bandeau HUD temporaire cote joueur.
+-- 3 bis. Qualite adaptative : baisse sur image lourde, remonte sur image legere.
+local beforeAdapt = #sent
+captureImpl = function() return "\255\216\255" .. string.rep("H", 160000) end
+request("req-heavy-adapt")
+postRender()
+local heavyQuality = captureCalls[#captureCalls].quality
+assert(#sent == beforeAdapt + 1, "image lourde envoyee")
+drainSend()
+captureImpl = function() return small end
+request("req-light-adapt")
+postRender()
+local nextQuality = math.max(24, heavyQuality - 6)
+assert(captureCalls[#captureCalls].quality == nextQuality, "qualite reduite apres une image lourde")
+drainSend()
+request("req-light-boost")
+postRender()
+assert(
+    captureCalls[#captureCalls].quality == math.min(44, nextQuality + 3),
+    "qualite remonte apres une image legere"
+)
+drainSend()
+
+-- 3 ter. Capture trop lourde : une seule nouvelle tentative immediate a qualite reduite.
+local retryCalls = 0
+captureImpl = function(options)
+    retryCalls = retryCalls + 1
+    if retryCalls == 1 then
+        return "\255\216\255" .. string.rep("X", 580001)
+    end
+    return small
+end
+local beforeRetry = #sent
+local callsBeforeRetry = #captureCalls
+request("req-overflow-retry")
+postRender()
+assert(#captureCalls == callsBeforeRetry + 2, "capture trop lourde retentee une fois")
+assert(
+    captureCalls[callsBeforeRetry + 2].quality < captureCalls[callsBeforeRetry + 1].quality,
+    "deuxieme tentative a qualite reduite"
+)
+assert(captureCalls[callsBeforeRetry + 2].quality >= 24, "qualite minimale respectee")
+assert(#sent == beforeRetry + 1, "image retentee envoyee")
+drainSend()
+captureImpl = nil
+
+-- 3 quater. Capture lente : un signal de charge est envoye au serveur.
+local beforeSlowCapture = #sent
+captureImpl = function()
+    nowReal = nowReal + 0.04
+    return small
+end
+request("req-slow-capture")
+postRender()
+local loadMessages = {}
+for index = beforeSlowCapture + 1, #sent do
+    if sent[index].name == "redcore_screen_load" then
+        loadMessages[#loadMessages + 1] = sent[index]
+    end
+end
+assert(#loadMessages == 1, "signal de charge envoye pour une capture lente")
+assert(
+    loadMessages[1].values[1].value == 40 and loadMessages[1].values[1].bits == 16,
+    "duree de capture transmise sur 16 bits"
+)
+drainSend()
+captureImpl = nil
+
+-- 4. Bandeau HUD maintenu pendant l'observation, retire sur arret explicite.
 nowReal = 300
 request("req-hud")
 surfaces.texts = {}
@@ -253,8 +321,30 @@ assert(
     "bandeau affiche pendant l'observation"
 )
 assert(#surfaces.rects == 2, "fond et barre du bandeau")
-nowReal = nowReal + 4.1
+nowReal = nowReal + 15.9
+surfaces.texts = {}
 hooks["HUDPaint:RedcoreScreenNotice"]()
-assert(#surfaces.texts == 1, "bandeau retire apres 4 s")
+assert(#surfaces.texts == 1, "bandeau maintenu pendant une observation longue")
+surfaces.texts = {}
+nowReal = nowReal + 0.2
+hooks["HUDPaint:RedcoreScreenNotice"]()
+assert(#surfaces.texts == 0, "bandeau retire apres 16 s sans requete")
+
+-- Arret explicite : le bandeau disparait et l'envoi en cours est annule.
+nowReal = 400
+request("req-stop")
+postRender()
+assert(timers["RedcoreScreenSend"] ~= nil, "envoi en cours avant arret")
+receives["redcore_screen_stop"]()
+surfaces.texts = {}
+surfaces.rects = {}
+hooks["HUDPaint:RedcoreScreenNotice"]()
+assert(#surfaces.texts == 0, "bandeau retire immediatement sur arret")
+assert(timers["RedcoreScreenSend"] == nil, "envoi annule sur arret")
+request("req-stopped-pending")
+receives["redcore_screen_stop"]()
+local capturesBeforeStopped = #captureCalls
+postRender()
+assert(#captureCalls == capturesBeforeStopped, "aucune capture apres arret explicite")
 
 print("CL_SCREEN_TESTS_OK")
