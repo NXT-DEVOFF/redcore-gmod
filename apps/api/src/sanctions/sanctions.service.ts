@@ -179,6 +179,8 @@ export class SanctionsService {
       kickCommandId = await this.kickIfOnline(dto.steamId, dto.reason, actor, dto.serverId);
     }
 
+    this.realtime.emitSanctionsChanged(sanction.steamId, sanction.playerId);
+
     return {
       sanction: this.toView(sanction, server ? new Map([[server.id, server.name]]) : new Map(), new Map()),
       agentsSynced: sync,
@@ -214,6 +216,7 @@ export class SanctionsService {
     });
 
     const agentsSynced = await this.pushToAgents(sanction.serverId ? [sanction.serverId] : undefined);
+    this.realtime.emitSanctionsChanged(sanction.steamId, sanction.playerId);
     return { sanction: this.toView(updated, new Map(), new Map()), agentsSynced };
   }
 

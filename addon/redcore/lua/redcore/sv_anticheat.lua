@@ -122,19 +122,52 @@ local function report(ruleKey, ply, severity, message, evidence)
     end
 end
 
+local function requeueDetections(batch)
+    for index = #batch, 1, -1 do
+        table.insert(state.queue, 1, batch[index])
+    end
+    while #state.queue > MAX_QUEUE do
+        table.remove(state.queue, 1)
+    end
+end
+
+local flushInFlight = false
+
 --- Vide la file vers le backend. Appele par l'agent et apres une alerte critique.
 function RC.FlushDetections()
-    if #state.queue == 0 then return end
+    if flushInFlight or #state.queue == 0 then return end
     if not RC.IsConfigured() then return end
+    flushInFlight = true
 
     local batch = {}
     for _ = 1, math.min(#state.queue, 40) do
         batch[#batch + 1] = table.remove(state.queue, 1)
     end
 
-    RC.Post("/detections", '{"detections":' .. RC.JsonArray(batch, function(item)
+    local body = '{"detections":' .. RC.JsonArray(batch, function(item)
         return item
-    end) .. "}")
+    end) .. "}"
+    local settled = false
+    local called, sent = pcall(RC.Post, "/detections", body, function(code)
+        settled = true
+        flushInFlight = false
+        if code and code >= 200 and code < 300 then return end
+        requeueDetections(batch)
+    end)
+    if not called then
+        if not settled then
+            settled = true
+            flushInFlight = false
+            requeueDetections(batch)
+        end
+        if RC.Debug then RC.Debug("Envoi detections impossible : %s", tostring(sent)) end
+        return
+    end
+    if not sent and not settled then
+        settled = true
+        flushInFlight = false
+        requeueDetections(batch)
+    end
 end
 
 function RC.GetAnticheatSummary()
@@ -268,9 +301,9 @@ local function checkIntegrity(ply, meta, time)
     end
 
     local noDraw = ply:GetNoDraw()
-    local color = ply:GetColor()
-    local alpha = isnumber(color) and 255 or select(4, ply:GetColor())
-    if (noDraw or (isnumber(alpha) and alpha < 255)) and time - meta.invisibleAt > 30 then
+    local _, _, _, colorAlpha = ply:GetColor()
+    local alpha = isnumber(colorAlpha) and colorAlpha or 255
+    if (noDraw or alpha < 255) and time - meta.invisibleAt > 30 then
         meta.invisibleAt = time
         report("exploit.invisible", ply, "HIGH",
             noDraw and "Joueur en no-draw." or string.format("Alpha de couleur anormal (%s).", tostring(alpha)),

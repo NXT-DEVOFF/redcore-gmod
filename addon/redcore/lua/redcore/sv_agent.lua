@@ -39,6 +39,34 @@ local STARTUP_GRACE_SEC = 20
 local sanctionsBySteam = {}
 local jailedBySteam = {}
 
+local pendingResults = {}
+local commandCache = {}
+local commandsInFlight = false
+local sanctionsInFlight = false
+local consoleInFlight = false
+local economyInFlight = false
+local lastResultRetry = 0
+local luaErrorInProgress = false
+local lastLuaErrorDetail = nil
+local lastLuaErrorAt = 0
+local MAX_PENDING_RESULTS = 100
+local RESULT_RETRY_INTERVAL = 5
+local MAX_RESULT_ATTEMPTS = 20
+local MAX_COMMANDS_PER_POLL = 20
+local LUA_ERROR_THROTTLE_SEC = 2
+local COMMAND_ID_PATTERN = "^[%w_%-]+$"
+local COMMAND_CACHE_TTL = 900
+local MAX_COMMAND_CACHE = 500
+
+local function requeueFront(queue, batch, maxSize)
+    for index = #batch, 1, -1 do
+        table.insert(queue, 1, batch[index])
+    end
+    while #queue > maxSize do
+        table.remove(queue, 1)
+    end
+end
+
 RC.ConsoleQueue = consoleQueue
 
 function RC.QueueConsole(message, stream)
@@ -203,24 +231,67 @@ local function observeEconomy()
 end
 
 local function flushEconomy()
-    if #economyQueue == 0 or not RC.IsConfigured() then return end
+    if economyInFlight or #economyQueue == 0 or not RC.IsConfigured() then return end
+    economyInFlight = true
     local batch = {}
     for _ = 1, #economyQueue do
         batch[#batch + 1] = table.remove(economyQueue, 1)
     end
-    RC.Post("/economy", '{"transactions":' .. RC.JsonArray(batch, function(item) return item end) .. "}")
+    local body = '{"transactions":' .. RC.JsonArray(batch, function(item) return item end) .. "}"
+    local settled = false
+    local called, sent = pcall(RC.Post, "/economy", body, function(code)
+        settled = true
+        economyInFlight = false
+        if code and code >= 200 and code < 300 then return end
+        requeueFront(economyQueue, batch, MAX_ECONOMY_QUEUE)
+    end)
+    if not called then
+        if not settled then
+            settled = true
+            economyInFlight = false
+            requeueFront(economyQueue, batch, MAX_ECONOMY_QUEUE)
+        end
+        RC.Debug("Envoi economie impossible : %s", tostring(sent))
+        return
+    end
+    if not sent and not settled then
+        settled = true
+        economyInFlight = false
+        requeueFront(economyQueue, batch, MAX_ECONOMY_QUEUE)
+    end
 end
 
---- Envoie un report de joueur vers la boite de tickets.
-function RC.ReportTicket(ply, message)
-    if not IsValid(ply) or ply:IsBot() then return end
+--- Envoie un report de joueur vers la boite de tickets. Le callback recoit
+--- (true) si l'API a accepte le ticket, (false, detail) sinon.
+function RC.ReportTicket(ply, message, callback)
+    if not IsValid(ply) or ply:IsBot() then return false end
     local steamId = ply:SteamID64()
-    if not isstring(steamId) or #steamId ~= 17 then return end
-    RC.Post("/tickets", util.TableToJSON({
+    if not isstring(steamId) or #steamId ~= 17 then return false end
+
+    local settled = false
+    local function finish(ok, detail)
+        if settled then return end
+        settled = true
+        if callback then callback(ok, detail) end
+    end
+    local body = util.TableToJSON({
         steamId = steamId,
         playerName = string.Left(ply:Nick(), 190),
         message = string.Left(tostring(message or ""), 1000),
-    }, false))
+    }, false)
+    local called, sent = pcall(RC.Post, "/tickets", body, function(code)
+        if code and code >= 200 and code < 300 then
+            finish(true)
+        else
+            finish(false, "HTTP " .. tostring(code))
+        end
+    end)
+    if not called then
+        finish(false, "erreur interne")
+        return false
+    end
+    if not sent and not settled then finish(false, "envoi impossible") end
+    return sent
 end
 
 -- ------------------------------------------------------------- heartbeat
@@ -363,8 +434,9 @@ end
 -- --------------------------------------------------------------- console
 
 function RC.FlushConsole()
-    if #consoleQueue == 0 then return end
+    if consoleInFlight or #consoleQueue == 0 then return end
     if not RC.IsConfigured() then return end
+    consoleInFlight = true
 
     local batch = {}
     for _ = 1, math.min(#consoleQueue, 80) do
@@ -374,7 +446,27 @@ function RC.FlushConsole()
     local json = '{"lines":' .. RC.JsonArray(batch, function(entry)
         return { stream = entry.stream, line = entry.line }
     end) .. "}"
-    RC.Post("/console", json)
+    local settled = false
+    local called, sent = pcall(RC.Post, "/console", json, function(code)
+        settled = true
+        consoleInFlight = false
+        if code and code >= 200 and code < 300 then return end
+        requeueFront(consoleQueue, batch, MAX_CONSOLE_QUEUE)
+    end)
+    if not called then
+        if not settled then
+            settled = true
+            consoleInFlight = false
+            requeueFront(consoleQueue, batch, MAX_CONSOLE_QUEUE)
+        end
+        RC.Debug("Envoi console impossible : %s", tostring(sent))
+        return
+    end
+    if not sent and not settled then
+        settled = true
+        consoleInFlight = false
+        requeueFront(consoleQueue, batch, MAX_CONSOLE_QUEUE)
+    end
 end
 
 -- ---------------------------------------------------------------- events
@@ -461,9 +553,14 @@ local function releaseJail(ply)
 end
 
 function RC.RefreshSanctions()
-    RC.Get("/sanctions", function(code, body)
+    if sanctionsInFlight or not RC.IsConfigured() then return end
+    sanctionsInFlight = true
+    local answered = false
+    local launched = RC.Get("/sanctions", function(code, body)
+        answered = true
+        sanctionsInFlight = false
         if code ~= 200 then return end
-        local data = util.JSONToTable(body or "")
+        local data = RC.DecodeJson(body or "")
         if not istable(data) or not istable(data.sanctions) then return end
 
         local nextCache = {}
@@ -482,6 +579,7 @@ function RC.RefreshSanctions()
         end
         RC.Debug("Cache de sanctions synchronise (%d).", #data.sanctions)
     end)
+    if not launched and not answered then sanctionsInFlight = false end
 end
 
 function RC.IsMuted(ply)
@@ -566,26 +664,141 @@ end
 
 -- -------------------------------------------------------------- commands
 
+local function isValidCommandId(id)
+    return isstring(id) and #id >= 1 and #id <= 64 and string.match(id, COMMAND_ID_PATTERN) ~= nil
+end
+
+local function queueCommandResult(entry)
+    pendingResults[#pendingResults + 1] = entry
+    while #pendingResults > MAX_PENDING_RESULTS do
+        table.remove(pendingResults, 1)
+    end
+end
+
+local function pruneCommandCache(now)
+    local count = 0
+    local oldestId, oldestAt = nil, nil
+    for id, cached in pairs(commandCache) do
+        if now - cached.at > COMMAND_CACHE_TTL then
+            commandCache[id] = nil
+        else
+            count = count + 1
+            if not oldestAt or cached.at < oldestAt then
+                oldestAt = cached.at
+                oldestId = id
+            end
+        end
+    end
+    while count > MAX_COMMAND_CACHE and oldestId do
+        commandCache[oldestId] = nil
+        count = count - 1
+        oldestId, oldestAt = nil, nil
+        for id, cached in pairs(commandCache) do
+            if not oldestAt or cached.at < oldestAt then
+                oldestAt = cached.at
+                oldestId = id
+            end
+        end
+    end
+end
+
+local function rememberCommand(entry, now)
+    pruneCommandCache(now)
+    commandCache[entry.commandId] = { entry = entry, at = now }
+end
+
+--- Envoie le resultat d'une commande ; en cas d'echec reseau, le resultat est
+--- reessaye plus tard sans jamais re-executer la commande.
+local function sendCommandResult(entry)
+    if entry.sending then return end
+    entry.sending = true
+    local settled = false
+    local function finish(code)
+        if settled then return end
+        settled = true
+        entry.sending = false
+        if code and code >= 200 and code < 300 then return end
+        entry.attempts = entry.attempts + 1
+        if entry.attempts < MAX_RESULT_ATTEMPTS then
+            queueCommandResult(entry)
+        else
+            RC.Debug("Resultat de commande %s abandonne apres %d tentatives.", tostring(entry.commandId), entry.attempts)
+        end
+    end
+    local called, sent = pcall(RC.Post, entry.path, entry.body, finish)
+    if not called then
+        finish(0)
+        return
+    end
+    if not sent and not settled then finish(0) end
+end
+
+local function retryCommandResults(now)
+    if #pendingResults == 0 or now - lastResultRetry < RESULT_RETRY_INTERVAL then return end
+    lastResultRetry = now
+    local batch = {}
+    for _ = 1, math.min(#pendingResults, 10) do
+        batch[#batch + 1] = table.remove(pendingResults, 1)
+    end
+    for _, entry in ipairs(batch) do
+        sendCommandResult(entry)
+    end
+end
+
 local function handleCommand(command)
-    if not istable(command) or not isstring(command.id) then return end
-    local ok, result = RC.ExecuteCommand(command)
+    if not istable(command) or not isValidCommandId(command.id) then
+        RC.Debug("Commande ignoree : identifiant invalide.")
+        return
+    end
+    local now = SysTime()
+    local cached = commandCache[command.id]
+    if cached then
+        cached.at = now
+        cached.entry.attempts = 0
+        sendCommandResult(cached.entry)
+        RC.Debug("Commande %s deja traitee : resultat renvoye sans reexecution.", command.id)
+        return
+    end
+    local called, execOk, execResult = pcall(RC.ExecuteCommand, command)
+    local ok, result = execOk, execResult
+    if not called then
+        ok = false
+        result = "Erreur interne de l'agent : " .. tostring(execOk)
+    end
     local payload = util.TableToJSON({
         status = ok and "DONE" or "FAILED",
         output = string.Left(tostring(result or ""), 3900),
     }, false)
-    RC.Post("/commands/" .. command.id .. "/result", payload)
+    local entry = {
+        commandId = command.id,
+        path = "/commands/" .. command.id .. "/result",
+        body = payload,
+        attempts = 0,
+        sending = false,
+    }
+    rememberCommand(entry, now)
+    sendCommandResult(entry)
     RC.Debug("Commande %s -> %s", tostring(command.type), ok and "DONE" or "FAILED")
 end
 
 local function pollCommands()
-    RC.Get("/commands", function(code, body)
+    if commandsInFlight or not RC.IsConfigured() then return end
+    commandsInFlight = true
+    local answered = false
+    local launched = RC.Get("/commands", function(code, body)
+        answered = true
+        commandsInFlight = false
         if code ~= 200 then return end
-        local data = util.JSONToTable(body or "")
+        local data = RC.DecodeJson(body or "")
         if not istable(data) or not istable(data.commands) then return end
+        local processed = 0
         for _, command in ipairs(data.commands) do
+            processed = processed + 1
+            if processed > MAX_COMMANDS_PER_POLL then break end
             handleCommand(command)
         end
     end)
+    if not launched and not answered then commandsInFlight = false end
 end
 
 -- ------------------------------------------------------------------ hooks
@@ -611,11 +824,23 @@ hook.Add("PlayerDisconnected", "RedcorePlayerDisconnected", function(ply)
 end)
 
 hook.Add("OnLuaError", "RedcoreLuaError", function(errorMessage, stack, name)
+    if luaErrorInProgress then return end
     local detail = string.Left(tostring(errorMessage), 1800)
-    RC.QueueConsole(string.format("Erreur Lua (%s) : %s", tostring(name or "?"), detail), "SYSTEM")
-    RC.SendEvent("LUA_ERROR", "WARNING", detail)
-    if stack then
-        RC.Debug("Pile Lua : %s", string.Left(tostring(stack), 1200))
+    local now = SysTime()
+    if detail == lastLuaErrorDetail and now - lastLuaErrorAt < LUA_ERROR_THROTTLE_SEC then return end
+    lastLuaErrorDetail = detail
+    lastLuaErrorAt = now
+    luaErrorInProgress = true
+    local ok = pcall(function()
+        RC.QueueConsole(string.format("Erreur Lua (%s) : %s", tostring(name or "?"), detail), "SYSTEM")
+        RC.SendEvent("LUA_ERROR", "WARNING", detail)
+        if stack then
+            RC.Debug("Pile Lua : %s", string.Left(tostring(stack), 1200))
+        end
+    end)
+    luaErrorInProgress = false
+    if not ok then
+        MsgC(RC.Colors.accent, RC.Prefix, RC.Colors.ink, " Erreur dans le gestionnaire d'erreurs Lua REDCORE.\n")
     end
 end)
 
@@ -650,6 +875,17 @@ function RC.StartAgent()
     state.bootLastProbe = SysTime()
     state.bootProbeInFlight = false
     state.initialSyncPending = true
+    commandsInFlight = false
+    sanctionsInFlight = false
+    consoleInFlight = false
+    economyInFlight = false
+    lastResultRetry = 0
+    for _, cached in pairs(commandCache) do
+        if cached.entry then cached.entry.sending = false end
+    end
+    for _, entry in ipairs(pendingResults) do
+        entry.sending = false
+    end
 
     RC.Log("Agent %s demarre (serveur %s).", RC.Version, config.serverId)
 
@@ -697,6 +933,7 @@ function RC.StartAgent()
         if now - state.lastCommands >= 5 then
             state.lastCommands = now
             pollCommands()
+            retryCommandResults(now)
         end
 
         observeEconomy()

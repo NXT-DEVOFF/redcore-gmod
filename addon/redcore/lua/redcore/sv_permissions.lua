@@ -33,7 +33,14 @@ function RC.CanTarget(ply, target)
     return true
 end
 
+local DENIED_COOLDOWN = 3
+
 function RC.Denied(ply, action)
+    if IsValid(ply) then
+        local now = CurTime()
+        if ply.RedcoreLastDeniedAt and now - ply.RedcoreLastDeniedAt < DENIED_COOLDOWN then return end
+        ply.RedcoreLastDeniedAt = now
+    end
     RC.Log("%s a tente une action non autorisee (%s).", IsValid(ply) and ply:Nick() or "inconnu", tostring(action))
     if IsValid(ply) then
         ply:ChatPrint(RC.Prefix .. " Action refusee : permissions insuffisantes.")

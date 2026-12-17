@@ -31,11 +31,30 @@ côté PHP : c'est par PHP que l'API est installée, migrée et démarrée.
 3. **Statut du fallback SPA** : `error_page 404 =200 /redcore-web/index.html;`
    au niveau `server` (le `=200` est indispensable, sinon le routeur client
    reçoit des 404).
-4. **Pas de shell** : tout passe par `rc-task.php` (jeton, supprimé depuis) ou
+4. **Routes dynamiques de l'export statique** : `/players/<id>` et `/servers/<id>`
+   sont pré-rendues avec la sentinelle `unknown` (`players/unknown.html`,
+   `servers/unknown.html` et leurs charges RSC `.txt`). Leur identifiant réel est
+   relu dans l'URL par l'application. Sans réécriture du reverse proxy, ces URL
+   tombent sur le fallback SPA (`index.html`, tableau de bord) et ni la fiche
+   joueur ni l'écran en jeu ne s'affichent. Ajouter ces règles avant le fallback :
+
+   ```nginx
+   location ~ ^/players/[^/]+\.txt$ { rewrite ^ /redcore-web/players/unknown.txt last; }
+   location ~ ^/players/[^/]+(?:\.html)?/?$ { rewrite ^ /redcore-web/players/unknown.html last; }
+   location ~ ^/servers/[^/]+\.txt$ { rewrite ^ /redcore-web/servers/unknown.txt last; }
+   location ~ ^/servers/[^/]+(?:\.html)?/?$ { rewrite ^ /redcore-web/servers/unknown.html last; }
+   ```
+
+   Le motif exige un segment après `/players/` : `/players` (annuaire) et
+   `/players/<id>` ne se confondent pas. La query string (`?_rsc=…`) est conservée
+   par `rewrite`. Après modification : `nginx -s reload -c /home/container/config/nginx.conf`.
+   Contrôle : `curl -s https://<domaine>/players/<id> | grep -o 'players/%5Bid%5D/page-'`
+   doit renvoyer le chunk de la fiche, pas celui de `index.html`.
+5. **Pas de shell** : tout passe par `rc-task.php` (jeton, supprimé depuis) ou
    `rc-boot.php`; ne jamais compter sur SSH.
-5. **`npm` exige `HOME`** : sans `HOME=/home/container`, npm échoue avec
+6. **`npm` exige `HOME`** : sans `HOME=/home/container`, npm échoue avec
    `uv_os_homedir returned ENOENT`.
-6. **`npx` ne trouve pas les binaires locaux** : utiliser
+7. **`npx` ne trouve pas les binaires locaux** : utiliser
    `./node_modules/.bin/prisma` (et `.../tsx`), pas `npx`.
 
 ## 3. Redémarrage et auto-démarrage
@@ -52,6 +71,61 @@ Le premier appel à `/api/*` renvoie alors :
 4. environ 15 s plus tard, `/api/health` répond `200` avec `database: up`.
 
 Vérifié en conditions réelles après redémarrage du conteneur.
+
+### 3 bis. Réglages nginx pour éviter les 502 intermittents
+
+Un 502 HTML renvoyé par nginx (et non le JSON `503 starting` de `rc-boot.php`)
+signifie que la requête n'a pas atteint l'API ou que le proxy n'a pas intercepté
+l'erreur. À vérifier dans le `server` du domaine (production actuelle :
+`redcore.bl-host.fr` ; le reste du document mentionne encore `.site`), pour le
+préfixe `/api/` :
+
+```nginx
+upstream redcore_api {
+    server 127.0.0.1:4100;
+    keepalive 16;
+}
+
+location /api/ {
+    proxy_pass http://redcore_api;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_connect_timeout 5s;
+    proxy_send_timeout 60s;
+    proxy_read_timeout 60s;
+    proxy_intercept_errors on;
+    error_page 502 504 = @rc_boot;
+}
+```
+
+Si un bloc `upstream redcore_api` existe déjà dans `config/nginx.conf`,
+réutiliser son nom au lieu d'en déclarer un second (nginx refuse les doublons).
+
+Points importants :
+
+- `proxy_http_version 1.1` + `Connection ""` + `keepalive 16` réutilisent les
+  connexions vers Node au lieu d'en ouvrir une par requête (l'agent sonde
+  `/api/agent/commands` en continu).
+- L'API règle `keepAliveTimeout` à 65 s, soit plus que le `keepalive_timeout`
+  nginx par défaut (60 s) : c'est nginx qui ferme la connexion inactive en
+  premier, et Node ne coupe pas une socket au moment où nginx la réutilise
+  (cause classique de 502 aléatoires).
+- `proxy_intercept_errors on` est nécessaire pour que les 502/504 produits par
+  l'API ou par le proxy soient remplacés par `@rc_boot` ; sans lui, nginx peut
+  renvoyer sa page HTML `502 Bad Gateway` à l'agent.
+- Ne pas inclure `503` dans `error_page` : l'API renvoie elle-même un JSON
+  `503 DATABASE_UNAVAILABLE` quand la base est momentanément indisponible.
+  L'intercepter masquerait ce diagnostic ; le `503 starting` est produit
+  directement par `@rc_boot`.
+- Après modification : `nginx -t -c /home/container/config/nginx.conf` puis
+  `nginx -s reload -c /home/container/config/nginx.conf`. Si un 502 HTML
+  persiste, consulter `/home/container/logs/api.log` (erreurs `Exception non
+  geree`, `Promesse rejetee non geree`, `Base de donnees indisponible`) et
+  vérifier que `rc-boot.php` arrive bien à relancer `node dist/main.js`.
 
 ## 4. Configuration
 
@@ -279,8 +353,10 @@ déploiement, déjà vérifié.
 
 L'API est relancée sans redémarrer le conteneur :
 
-1. arrêt des processus dont la ligne de commande contient `node dist/main.js` ;
-2. pause de 900 ms pour libérer le port `127.0.0.1:4100` ;
+1. arrêt des processus dont la ligne de commande contient `node dist/main.js`
+   (`SIGTERM`, puis attente jusqu'à 12 s de l'arrêt propre de l'API, qui borne
+   sa fermeture à 10 s ; `SIGKILL` en dernier recours) ;
+2. libération du port `127.0.0.1:4100` ;
 3. suppression de `/tmp/rc-boot.last` (verrou anti-tempête de `rc-boot.php`) ;
 4. relance :
 

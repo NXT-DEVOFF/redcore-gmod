@@ -12,6 +12,11 @@ process.chdir(root);
 const files = [
   'addon/test/sv_screen.test.lua',
   'addon/test/cl_screen.test.lua',
+  'addon/test/sv_commands.test.lua',
+  'addon/test/sv_agent.test.lua',
+  'addon/test/sv_anticheat.test.lua',
+  'addon/test/sv_menu_net.test.lua',
+  'addon/test/sh_util.test.lua',
 ];
 
 let failed = false;

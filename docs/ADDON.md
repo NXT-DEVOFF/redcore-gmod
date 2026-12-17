@@ -78,8 +78,8 @@ qu'une seule fois. Ne le placez jamais dans un fichier client ni dans un dépôt
 | `POST /api/agent/detections` | 5 s ou sur alerte critique | détections anticheat (règle, SteamID, sévérité, preuves) |
 | `POST /api/agent/events` | à l'événement | `ONLINE`, `OFFLINE`, `LUA_ERROR` |
 | `POST /api/agent/addons` | au démarrage | addons Workshop détectés |
-| `GET /api/agent/commands` | 5 s | commandes en attente |
-| `POST /api/agent/commands/:id/result` | après exécution | `DONE`/`FAILED` + sortie |
+| `GET /api/agent/commands` | 5 s | commandes en attente ou `DELIVERED` non confirmées depuis plus de 30 s (reprise) |
+| `POST /api/agent/commands/:id/result` | après exécution (réessayé si échec réseau) | `DONE`/`FAILED` + sortie |
 | `GET /api/agent/sanctions` | 5 min | cache local des sanctions actives |
 | `GET /api/agent/screen-requests` | 1 s | joueurs dont l'écran est observé par le staff |
 | `POST /api/agent/screens` | ~1 image/s par joueur observé | image JPEG base64 (mémoire API éphémère) |
@@ -90,7 +90,7 @@ Toutes les requêtes portent `x-redcore-server` et `x-redcore-token`.
 
 | Type | Payload | Effet |
 | --- | --- | --- |
-| `console` | `{ command }` | `game.ConsoleCommand` (blocage de `quit`/`exit`, désactivable) |
+| `console` | `{ command }` | `game.ConsoleCommand` (une seule ligne sans `;`, blocage de `quit`/`exit`/`restart`, `lua_*`, `redcore_*` et `rcon_password`, désactivable) |
 | `kick` | `{ steamId, reason }` | `Player:Kick` |
 | `message` | `{ steamId, text }` | message privé en chat |
 | `announce` | `{ text }` | annonce globale |
@@ -154,6 +154,12 @@ et journalisée dans la file de console remontée au backend.
 Depuis l'addon 0.2.5, le dossier joueur du site (`/players/[id]`) permet au staff autorisé
 de voir l'écran en jeu d'un joueur connecté et d'agir sur lui :
 
+- **Temps réel et état de l’agent** : la fiche joueur se met à jour par WebSocket
+  (statut, ping, métier, sanctions créées ou levées) avec un rafraîchissement de secours
+  toutes les 15 s. Un badge et un bandeau explicite signalent quand l’agent du serveur
+  est hors ligne, antérieur à 0.2.5 ou sans version exploitable ; l’observation d’écran
+  est alors désactivée et le bandeau renvoie au diagnostic serveur pour les porteurs de
+  `servers.view`.
 - **Écran en jeu** (`players.screen`, accordée par défaut à ADMIN et MODERATOR ; OWNER
   conserve le joker) : bouton « Regarder l'écran » qui demande une capture (~1 image/s)
   au serveur, lequel la demande au client cible. L'image JPEG est envoyée par morceaux
@@ -182,9 +188,27 @@ de voir l'écran en jeu d'un joueur connecté et d'agir sur lui :
 - Les actions du menu ne peuvent pas viser un superadmin si l'auteur ne l'est pas.
 - Le backend revérifie les permissions web avant de créer une commande ; un agent
   compromis ne peut pas élever un joueur.
+- Commandes console : une seule ligne sans `\r`, `\n` ni `;`, liste de blocage étendue
+  (`quit`, `exit`, `restart`, `_restart`, `rcon_password`) et refus de tout préfixe
+  `lua_` ou `redcore_` (guillemets et préfixes `+`/`-` neutralisés), pour empêcher la
+  modification du jeton, de l'URL API ou l'activation du Lua via l'agent ; téléportations
+  limitées à des coordonnées finies dans `±32768`.
+- Agent : sondages `/commands` et `/sanctions` non concurrents, envois console, économie
+  et détections limités à une requête en vol, identifiants de commande validés. L'API
+  repropose après 30 s une commande `DELIVERED` sans résultat ; l'agent garde un cache
+  des commandes exécutées et renvoie leur résultat sans les réexécuter (et réessaie un
+  résultat en échec sans relancer la commande). Les files console, économie et détections
+  sont remises en file en cas d'échec d'envoi ; le gestionnaire d'erreurs Lua est protégé
+  contre la récursion et les rafales. Un `/report` n'affiche « transmis » qu'après accord
+  de l'API, sinon le joueur peut réessayer.
+- Menu : actions limitées à 4 par seconde et par joueur, erreurs internes converties en
+  refus, refus journalisés au plus une fois toutes les 3 s par joueur, ouverture d'URL
+  limitée à `http://` ou `https://`.
 - L'observation d'écran exige `players.screen` côté API, ne transmet jamais le jeton au
-  client, ne demande la capture qu'au joueur ciblé, valide la taille et la signature JPEG
-  des morceaux reçus et ne garde les images qu'en mémoire.
+  client, ne demande la capture qu'au joueur ciblé, valide l'identifiant, les tailles,
+  les dimensions, la somme des morceaux et la signature JPEG, absorbe les messages
+  malformés, et ne garde les images qu'en mémoire. Une déconnexion annule la demande en
+  cours et la réobservation notifie à nouveau le joueur.
 - Limite : les actions du menu ne créent pas encore d'entrée d'audit web ; elles sont
   tracées dans la console du serveur (donc dans `ConsoleLog`). L'audit unifié arrive avec
   le module de sanctions.
@@ -212,16 +236,53 @@ de voir l'écran en jeu d'un joueur connecté et d'agir sur lui :
 
 - `apps/api/test/player-screen.test.mjs` : bail actif, expiration et renouvellement,
   arrêt manuel, observateurs multiples, TTL des images, refus hors ligne ou joueur
-  inconnu, validation des images, entrées d'audit `player.screen.watch` /
+  inconnu, refus d’un agent antérieur à 0.2.5 ou sans version exploitable (409
+  `AGENT_VERSION_UNSUPPORTED`), validation des images, entrées d'audit `player.screen.watch` /
   `player.screen.stop` et permission `players.screen` du contrôleur ;
 - `addon/test/sv_screen.test.lua` : interrogation silencieuse, notification au joueur,
   expiration des demandes, réassemblage des morceaux, rejets (expéditeur, signature,
   tailles, en-têtes) et envoi vers `/screens` ;
 - `addon/test/cl_screen.test.lua` : capture dans `PostRender`, qualité JPEG 50/38,
-  découpage en morceaux de 24 Ko, bandeau HUD et refus des captures invalides.
+  découpage en morceaux de 24 Ko, bandeau HUD et refus des captures invalides ;
+- `addon/test/sv_commands.test.lua` : blocage des commandes console multi-lignes,
+  préfixes `lua_*`/`redcore_*` et commandes d'arrêt, coordonnées de téléportation
+  finies et bornées, nettoyage des véhicules et action de menu en cas d'échec ;
+- `addon/test/sv_agent.test.lua` : remise en file des lignes console et transactions
+  après échec, verrous d'envoi console/économie, sondages `/commands` non concurrents,
+  validation des identifiants, résultats de commandes réessayés sans réexécution,
+  redélivrance dédupliquée, verrou `/sanctions`, reports et garde anti-récursion de
+  `OnLuaError` ;
+- `apps/api/test/agent-commands.test.mjs` : livraison des commandes `PENDING`, reprise
+  des commandes `DELIVERED` non confirmées après 30 s et protection contre l'écrasement
+  d'un résultat arrivé entre-temps ;
+- `addon/test/sv_anticheat.test.lua` : détection d'alpha via le 4e retour de `GetColor`,
+  envoi unique des détections, remise en file après échec HTTP ou refus de lancement,
+  détection de commande réservée répétée ;
+- `addon/test/sv_menu_net.test.lua` : permissions staff/cible protégée, limitation des
+  refus et des actions menu, erreur interne convertie en refus, `/report` confirmé
+  uniquement après accord API et cooldown libéré en cas d'échec ;
+- `addon/test/sh_util.test.lua` : décodage JSON robuste (valeurs vides, non texte,
+  réponse non table, erreur de décodage absorbée).
 
 Les tests Lua tournent avec fengari, sans serveur Garry's Mod ; les tests API
 utilisent un faux Prisma, un faux état temps réel et un faux journal d'audit.
+
+### Tests de non-régression du journal de modération
+
+`apps/api/test/player-moderation-log.test.mjs` vérifie l’agrégation du journal
+unifié de la fiche joueur : actions envoyées avec leur résultat et leur statut
+(en attente, transmise, terminée, échouée, expirée), sanctions actives, levées
+ou expirées, observations d’écran avec auteur et heure, ordre chronologique et
+masquage des observations sans permission `players.screen`. Il utilise un faux
+Prisma, sans base réelle.
+
+### Tests de non-régression du temps réel de la fiche joueur
+
+`apps/api/test/player-realtime.test.mjs` vérifie la comparaison des versions de
+l’agent (seuil 0.2.5, 0.2.10 supportée, version inconnue refusée), l’état de l’agent
+en ligne, hors ligne ou obsolète exposé par `GET /players/:id`, la diffusion
+`players:updated`, `sanctions:updated` et `agent:presence` aux bonnes permissions,
+ainsi que l’émission de présence au heartbeat et à la bascule hors ligne.
 
 ## 9. Recette avec un serveur de test
 

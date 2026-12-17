@@ -311,7 +311,7 @@ local function buildToolsTab(sheet)
     end)
 
     addTool("Ouvrir le panneau REDCORE", function()
-        if menuData.apiUrl and menuData.apiUrl ~= "" then
+        if isstring(menuData.apiUrl) and string.match(menuData.apiUrl, "^https?://") then
             gui.OpenURL(menuData.apiUrl)
         else
             chat.AddText(C.warning, "[REDCORE] ", C.ink, "URL de l'API non configuree.")
@@ -383,8 +383,8 @@ local function buildFrame()
 end
 
 net.Receive("redcore_menu_data", function()
-    local raw = net.ReadString()
-    local parsed = util.JSONToTable(raw or "")
+    local raw = net.ReadString() or ""
+    local parsed = RC.DecodeJson(raw)
     if istable(parsed) then
         menuData = parsed
         if IsValid(frame) then buildFrame() end

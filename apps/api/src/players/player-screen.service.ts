@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { MIN_AGENT_VERSION, isAgentVersionSupported } from '@redcore/shared';
 import { AuditService } from '../common/audit.service';
 import { LiveStateService } from '../common/live-state.service';
 import type { AuthUser } from '../common/types';
@@ -76,8 +77,8 @@ export class PlayerScreenService {
     return `${serverId}:${steamId}`;
   }
 
-  private logStop(lease: WatcherLease, reason: 'stopped' | 'lease_expired', context?: ScreenAuditContext): void {
-    void this.audit
+  private async logStop(lease: WatcherLease, reason: 'stopped' | 'lease_expired', context?: ScreenAuditContext): Promise<void> {
+    await this.audit
       .log({
         actorId: lease.actorId,
         actorLabel: lease.actorLabel,
@@ -96,7 +97,7 @@ export class PlayerScreenService {
       for (const [watcherId, lease] of watchers) {
         if (lease.expiresAt <= now) {
           watchers.delete(watcherId);
-          this.logStop(lease, 'lease_expired');
+          void this.logStop(lease, 'lease_expired');
         }
       }
       if (watchers.size === 0) {
@@ -139,7 +140,7 @@ export class PlayerScreenService {
           this.frames.delete(key);
         }
       }
-      if (stopped) this.logStop(stopped, 'stopped', context);
+      if (stopped) await this.logStop(stopped, 'stopped', context);
       return { watching: false, ttlSec: WATCH_TTL_MS / 1000 };
     }
 
@@ -148,6 +149,24 @@ export class PlayerScreenService {
       throw new ConflictException({
         code: 'PLAYER_OFFLINE',
         message: "Le joueur n'est pas connecte : aucune image d'ecran n'est disponible.",
+      });
+    }
+
+    const snapshot = this.liveState.getSnapshot(live.serverId);
+    let agentVersion = snapshot.agentVersion ?? null;
+    if (!agentVersion) {
+      const server = await this.prisma.gameServer.findUnique({
+        where: { id: live.serverId },
+        select: { agentVersion: true },
+      });
+      agentVersion = server?.agentVersion ?? null;
+    }
+    if (!isAgentVersionSupported(agentVersion)) {
+      throw new ConflictException({
+        code: 'AGENT_VERSION_UNSUPPORTED',
+        message: agentVersion
+          ? `L'agent GMod (version ${agentVersion}) doit etre mis a jour en version ${MIN_AGENT_VERSION} ou plus pour observer l'ecran.`
+          : `La version de l'agent GMod est inconnue : la version ${MIN_AGENT_VERSION} ou plus est requise pour observer l'ecran.`,
       });
     }
 

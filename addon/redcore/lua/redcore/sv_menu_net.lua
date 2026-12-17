@@ -60,7 +60,7 @@ hook.Add("PlayerSay", "RedcoreChatCommands", function(ply, message)
         return ""
     end
 
-    local reportMessage = string.match(message or "", "^[/!]report%s+(.+)$")
+    local reportMessage = string.match(message or "", "^[/!]%s*[Rr][Ee][Pp][Oo][Rr][Tt]%s+(.+)$")
     if reportMessage and string.Trim(reportMessage) ~= "" then
         if RC.IsMuted(ply) then
             ply:ChatPrint(RC.Prefix .. " Vous etes mute : le report est ignore.")
@@ -72,8 +72,15 @@ hook.Add("PlayerSay", "RedcoreChatCommands", function(ply, message)
             return ""
         end
         ply.RedcoreLastReport = now
-        RC.ReportTicket(ply, string.Trim(reportMessage))
-        ply:ChatPrint(RC.Prefix .. " Report transmis au staff.")
+        RC.ReportTicket(ply, string.Trim(reportMessage), function(ok)
+            if not IsValid(ply) then return end
+            if ok then
+                ply:ChatPrint(RC.Prefix .. " Report transmis au staff.")
+            else
+                ply.RedcoreLastReport = nil
+                ply:ChatPrint(RC.Prefix .. " Report non envoye : reessayez dans quelques instants.")
+            end
+        end)
         return ""
     end
 
@@ -142,23 +149,32 @@ concommand.Add("redcore_test", function(ply)
     RC.TestAgent()
 end)
 
+local ACTION_COOLDOWN = 0.25
+
 net.Receive("redcore_action", function(_, ply)
     if not IsValid(ply) then return end
     if not RC.IsStaff(ply) then
         RC.Denied(ply, "menu_action")
         return
     end
+    local now = CurTime()
+    if ply.RedcoreLastActionAt and now - ply.RedcoreLastActionAt < ACTION_COOLDOWN then return end
+    ply.RedcoreLastActionAt = now
 
     local action = net.ReadString()
     local targetSteam = net.ReadString()
     local argument = net.ReadString()
 
-    local ok, message = RC.ExecuteMenuAction(ply, action, targetSteam, argument)
+    local called, ok, message = pcall(RC.ExecuteMenuAction, ply, action, targetSteam, argument)
+    if not called then
+        ok = false
+        message = "Action refusee : erreur interne de l'agent."
+    end
 
     net.Start("redcore_action_result")
-    net.WriteBool(ok)
+    net.WriteBool(ok == true)
     net.WriteString(tostring(message or ""))
     net.Send(ply)
 
-    sendMenuData(ply)
+    pcall(sendMenuData, ply)
 end)

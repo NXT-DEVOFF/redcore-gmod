@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { parseSteamAccountId, type LivePlayer } from '@redcore/shared';
+import { agentVersionStatus, parseSteamAccountId, type LivePlayer } from '@redcore/shared';
 import { AutomationsService } from '../automations/automations.service';
 import { LiveStateService } from '../common/live-state.service';
 import type { AgentContext } from '../common/types';
@@ -17,6 +17,9 @@ import type {
   AgentHeartbeatDto,
   AgentPlayersDto,
 } from './dto';
+
+/** Delai avant de reproposer une commande livree mais jamais confirmee. */
+const COMMAND_REDELIVERY_DELAY_MS = 30_000;
 
 @Injectable()
 export class AgentService {
@@ -37,6 +40,7 @@ export class AgentService {
 
   async heartbeat(agent: AgentContext, dto: AgentHeartbeatDto): Promise<{ ok: true; status: string }> {
     const wasOnline = this.liveState.isAgentOnline(agent.id);
+    const previousSnapshot = this.liveState.getSnapshot(agent.id);
 
     const metrics = {
       cpuPercent: dto.metrics.cpuPercent ?? null,
@@ -58,20 +62,22 @@ export class AgentService {
 
     const server = await this.prisma.gameServer.findUnique({
       where: { id: agent.id },
-      select: { maintenance: true, status: true },
+      select: { maintenance: true, status: true, agentVersion: true },
     });
     const targetStatus = server?.maintenance ? 'MAINTENANCE' : 'ONLINE';
     const statusChanged = server?.status !== targetStatus;
+    const previousVersion = previousSnapshot.agentVersion ?? server?.agentVersion ?? null;
+    const seenAt = new Date();
 
     await this.prisma.gameServer.update({
       where: { id: agent.id },
       data: {
-        agentLastSeenAt: new Date(),
+        agentLastSeenAt: seenAt,
         agentVersion: dto.agentVersion ?? undefined,
         mapName: dto.map ?? undefined,
         gamemode: dto.gamemode ?? undefined,
         status: targetStatus,
-        lastOnlineAt: new Date(),
+        lastOnlineAt: seenAt,
         maxPlayers: dto.metrics.maxPlayers > 0 ? dto.metrics.maxPlayers : undefined,
       },
     });
@@ -121,6 +127,15 @@ export class AgentService {
     if (!wasOnline || statusChanged) {
       this.realtime.emitServerStatus(agent.id, targetStatus);
     }
+    const version = dto.agentVersion ?? null;
+    if (!wasOnline || previousVersion !== version) {
+      this.realtime.emitAgentPresence(agent.id, {
+        online: true,
+        version,
+        ...agentVersionStatus(version),
+        lastSeenAt: seenAt.toISOString(),
+      });
+    }
     return { ok: true, status: targetStatus };
   }
 
@@ -129,7 +144,7 @@ export class AgentService {
   async ingestPlayers(agent: AgentContext, dto: AgentPlayersDto): Promise<{ ok: true; count: number }> {
     const players = dto.players as LivePlayer[];
     this.liveState.setPlayers(agent.id, players);
-    this.realtime.emitPlayers(agent.id, players);
+    this.realtime.emitPlayers(agent.id, players, this.liveState.getSnapshot(agent.id).agentVersion);
     await this.persistPositions(agent, players);
 
     const now = new Date();
@@ -352,16 +367,31 @@ export class AgentService {
   // --------------------------------------------------------------- commands
 
   async pollCommands(agent: AgentContext) {
+    const now = new Date();
+    const staleBefore = new Date(now.getTime() - COMMAND_REDELIVERY_DELAY_MS);
+    // Une commande DELIVERED sans resultat apres le delai est reproposee :
+    // si la reponse HTTP s'est perdue, l'agent la recevra au sondage suivant
+    // (il deduplique les commandes deja executees par leur identifiant).
     const commands = await this.prisma.agentCommand.findMany({
-      where: { serverId: agent.id, status: 'PENDING' },
+      where: {
+        serverId: agent.id,
+        OR: [
+          { status: 'PENDING' },
+          { status: 'DELIVERED', deliveredAt: { lt: staleBefore } },
+        ],
+      },
       orderBy: { createdAt: 'asc' },
       take: 10,
     });
 
     if (commands.length > 0) {
       await this.prisma.agentCommand.updateMany({
-        where: { id: { in: commands.map((command) => command.id) } },
-        data: { status: 'DELIVERED', deliveredAt: new Date() },
+        where: {
+          id: { in: commands.map((command) => command.id) },
+          // Ne jamais ecraser un resultat DONE/FAILED arrive entre-temps.
+          status: { in: ['PENDING', 'DELIVERED'] },
+        },
+        data: { status: 'DELIVERED', deliveredAt: now },
       });
     }
 

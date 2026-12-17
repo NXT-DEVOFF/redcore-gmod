@@ -131,6 +131,7 @@ export const SOCKET_EVENTS = {
   notification: 'notification',
   commandResult: 'command:result',
   anticheatDetection: 'anticheat:detection',
+  sanctionsUpdated: 'sanctions:updated',
 } as const;
 
 export interface ConsoleLineEvent {
@@ -147,6 +148,19 @@ export interface NotificationEvent {
   body: string;
   link: string | null;
   createdAt: string;
+}
+
+export interface PlayersUpdatedEvent {
+  serverId: string;
+  players: LivePlayer[];
+  agentVersion?: string | null;
+  at?: string;
+}
+
+export interface SanctionsUpdatedEvent {
+  steamId: string;
+  playerId: string | null;
+  at: string;
 }
 
 export const API_KEY_PREFIX = 'rc_live_';

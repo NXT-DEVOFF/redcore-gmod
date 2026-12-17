@@ -1,4 +1,12 @@
-import type { PlayerSteamAccountSummary } from '@redcore/shared';
+import type { ModerationLogEntry, PlayerAgentStatus, PlayerSteamAccountSummary } from '@redcore/shared';
+
+export type {
+  ModerationActionLogEntry,
+  ModerationLogEntry,
+  ModerationSanctionLogEntry,
+  ModerationScreenLogEntry,
+  PlayerAgentStatus,
+} from '@redcore/shared';
 
 export interface LivePlayerInfo {
   serverId: string;
@@ -22,6 +30,7 @@ export interface PlayerDetail {
     online: boolean;
     live: LivePlayerInfo | null;
   };
+  agent: PlayerAgentStatus | null;
   identities: { name: string; firstSeenAt: string; lastSeenAt: string }[];
   sessions: {
     id: string;
@@ -37,10 +46,14 @@ export interface PlayerDetail {
     id: string;
     type: string;
     reason: string;
+    createdByLabel: string | null;
     createdAt: string;
     expiresAt: string | null;
     revokedAt: string | null;
+    revokedByLabel: string | null;
+    revokedReason: string | null;
   }[];
+  moderationLog: ModerationLogEntry[];
 }
 
 export type PlayerActionsTarget = Pick<PlayerDetail['player'], 'name' | 'steamId' | 'online' | 'live'>;

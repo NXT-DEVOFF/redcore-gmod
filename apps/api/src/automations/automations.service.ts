@@ -73,6 +73,7 @@ const METRIC_COOLDOWN_MS = 60_000;
 @Injectable()
 export class AutomationsService {
   private readonly logger = new Logger('Automations');
+  private scheduledRunning = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -226,15 +227,25 @@ export class AutomationsService {
 
   @Cron(CronExpression.EVERY_MINUTE)
   async scheduledTick(): Promise<void> {
-    const automations = await this.prisma.automation.findMany({ where: { enabled: true } });
-    for (const automation of automations) {
-      const trigger = automation.trigger as unknown as TriggerDefinition;
-      if (trigger?.type !== 'INTERVAL') continue;
-      const everyMinutes = Math.min(Math.max(Number(trigger.everyMinutes ?? 15), 1), 1440);
-      if (automation.lastRunAt && Date.now() - automation.lastRunAt.getTime() < everyMinutes * 60_000) {
-        continue;
+    if (this.scheduledRunning) return;
+    this.scheduledRunning = true;
+    try {
+      const automations = await this.prisma.automation.findMany({ where: { enabled: true } });
+      for (const automation of automations) {
+        const trigger = automation.trigger as unknown as TriggerDefinition;
+        if (trigger?.type !== 'INTERVAL') continue;
+        const everyMinutes = Math.min(Math.max(Number(trigger.everyMinutes ?? 15), 1), 1440);
+        if (automation.lastRunAt && Date.now() - automation.lastRunAt.getTime() < everyMinutes * 60_000) {
+          continue;
+        }
+        await this.executeSafely(automation, { source: 'SCHEDULE' }, `Intervalle de ${everyMinutes} min`);
       }
-      await this.execute(automation, { source: 'SCHEDULE' }, `Intervalle de ${everyMinutes} min`);
+    } catch (error) {
+      this.logger.warn(
+        `Planificateur d'automatisations en echec : ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      this.scheduledRunning = false;
     }
   }
 
@@ -247,7 +258,7 @@ export class AutomationsService {
       if (trigger.severity && trigger.severity !== context.severity) continue;
       if (!this.conditionsMatch(automation, context)) continue;
       if (automation.lastRunAt && Date.now() - automation.lastRunAt.getTime() < METRIC_COOLDOWN_MS) continue;
-      await this.execute(automation, context, `Evenement ${context.eventType ?? 'quelconque'}`);
+      await this.executeSafely(automation, context, `Evenement ${context.eventType ?? 'quelconque'}`);
     }
   }
 
@@ -259,7 +270,7 @@ export class AutomationsService {
       if (!this.metricMatches(trigger, context)) continue;
       if (!this.conditionsMatch(automation, context)) continue;
       if (automation.lastRunAt && Date.now() - automation.lastRunAt.getTime() < METRIC_COOLDOWN_MS) continue;
-      await this.execute(
+      await this.executeSafely(
         automation,
         context,
         `${trigger.metric ?? 'metrique'} ${trigger.operator ?? '>'} ${trigger.value ?? 0}`,
@@ -268,6 +279,20 @@ export class AutomationsService {
   }
 
   // ---------------------------------------------------------------- execution
+
+  private async executeSafely(
+    automation: Automation,
+    context: AutomationContext,
+    triggerLabel: string,
+  ): Promise<void> {
+    try {
+      await this.execute(automation, context, triggerLabel);
+    } catch (error) {
+      this.logger.warn(
+        `Automatisation ${automation.id} en echec : ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
 
   private async execute(
     automation: Automation,

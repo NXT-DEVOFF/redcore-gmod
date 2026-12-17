@@ -12,7 +12,7 @@ export interface AsyncState<T> {
 export function useAsync<T>(
   loader: () => Promise<T>,
   deps: React.DependencyList = [],
-): AsyncState<T> & { reload: (silent?: boolean) => Promise<void>; setData: (data: T) => void } {
+): AsyncState<T> & { reload: (silent?: boolean) => Promise<void>; setData: (data: T | ((current: T) => T)) => void } {
   const [state, setState] = React.useState<AsyncState<T>>({
     data: null,
     error: null,
@@ -52,9 +52,15 @@ export function useAsync<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, ...deps]);
 
-  const setData = React.useCallback((data: T) => {
+  const setData = React.useCallback((data: T | ((current: T) => T)) => {
     if (!mountedRef.current) return;
-    setState((current) => ({ ...current, data }));
+    setState((current) => {
+      if (typeof data === 'function') {
+        if (!current.data) return current;
+        return { ...current, data: (data as (current: T) => T)(current.data) };
+      }
+      return { ...current, data };
+    });
   }, []);
 
   return { ...state, reload: load, setData };

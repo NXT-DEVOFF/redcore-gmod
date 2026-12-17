@@ -40,7 +40,10 @@ export class PlayersController {
   @Get(':id')
   @RequirePermissions('players.view')
   async detail(@Param('id') id: string, @CurrentUser() actor: AuthUser) {
-    return this.players.detail(id, hasPermission(actor.permissions, 'steam-accounts.view'));
+    return this.players.detail(id, {
+      includeSteamAccount: hasPermission(actor.permissions, 'steam-accounts.view'),
+      includeScreenLog: hasPermission(actor.permissions, 'players.screen'),
+    });
   }
 
   @Post(':id/screen/watch')

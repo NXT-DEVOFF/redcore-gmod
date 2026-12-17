@@ -1,6 +1,10 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import Redis from 'ioredis';
 import { env } from '../config/env';
+import { withTimeout } from './timeout';
+
+const REDIS_CONNECT_TIMEOUT_MS = 4_000;
+const REDIS_PING_TIMEOUT_MS = 1_500;
 
 /**
  * Redis est optionnel en developpement. S'il est configure, il est utilise pour
@@ -19,29 +23,54 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       this.logger.log('REDIS_URL absent — mode memoire (instance unique).');
       return;
     }
-    this.client = new Redis(env.redisUrl, {
+    const client = new Redis(env.redisUrl, {
       lazyConnect: true,
       maxRetriesPerRequest: 2,
       enableReadyCheck: true,
+      connectTimeout: 3_000,
     });
-    this.client.on('error', (error: Error) => {
+    this.client = client;
+    client.on('error', (error: Error) => {
       this.available = false;
       this.logger.warn(`Redis : ${error.message}`);
     });
     try {
-      await this.client.connect();
-      await this.client.ping();
+      // Un Redis injoignable ne doit jamais bloquer le demarrage de l'API.
+      await withTimeout(
+        (async () => {
+          await client.connect();
+          await client.ping();
+        })(),
+        REDIS_CONNECT_TIMEOUT_MS,
+        'Connexion Redis',
+      );
       this.available = true;
       this.logger.log('Redis connecte.');
     } catch (error) {
       this.available = false;
+      try {
+        client.disconnect();
+      } catch {
+        // Client deja ferme.
+      }
+      this.client = null;
       this.logger.warn(`Redis indisponible, bascule en mode memoire : ${String(error)}`);
     }
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.client?.quit().catch(() => undefined);
-    await this.subscriber?.quit().catch(() => undefined);
+    for (const client of [this.client, this.subscriber]) {
+      if (!client) continue;
+      try {
+        await withTimeout(client.quit(), 2_000, 'Arret Redis');
+      } catch {
+        try {
+          client.disconnect();
+        } catch {
+          // Client deja ferme.
+        }
+      }
+    }
   }
 
   get enabled(): boolean {
@@ -56,10 +85,14 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     if (!this.available || !this.client) return null;
     const copy = this.client.duplicate();
     try {
-      await copy.connect();
+      await withTimeout(copy.connect(), 2_000, 'Connexion Redis dupliquee');
       return copy;
     } catch {
-      copy.disconnect();
+      try {
+        copy.disconnect();
+      } catch {
+        // Client deja ferme.
+      }
       return null;
     }
   }
@@ -68,7 +101,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     if (!env.redisUrl) return 'disabled';
     if (!this.client) return 'down';
     try {
-      await this.client.ping();
+      await withTimeout(this.client.ping(), REDIS_PING_TIMEOUT_MS, 'Redis ping');
       return 'up';
     } catch {
       return 'down';

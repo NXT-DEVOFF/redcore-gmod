@@ -32,7 +32,7 @@ REDCORE réunit dans un seul panneau l’administration du serveur, la modérati
 - **Pilotage des serveurs** : multi-serveurs, ressources et état réels, console, maintenance, déploiements, sauvegardes, métriques et alertes.
 - **Intégration Pterodactyl** : API Application et Client, clés chiffrées AES-256-GCM, inventaire, alimentation et ressources.
 - **Agent Lua Garry's Mod** : heartbeat, commandes console, sanctions, jail, warn, menu Derma, remontée des erreurs et des événements.
-- **Joueurs et modération** : dossiers joueurs avec écran en jeu (capture éphémère signalée au joueur et auditée) et actions directes (message, kick, freeze, slay, téléportation, sanctions), Player Monitor, carte live, heatmap, sanctions, appels, tickets, enquêtes et journal d’audit.
+- **Joueurs et modération** : dossiers joueurs avec journal de modération unifié (actions envoyées et leur résultat, sanctions, observations d’écran avec auteur et heure), mise à jour temps réel du statut, du ping et des sanctions, alerte claire quand l’agent GMod est hors ligne ou antérieur à 0.2.5, écran en jeu (capture éphémère signalée au joueur et auditée) et actions directes (message, kick, freeze, slay, téléportation, sanctions), Player Monitor, carte live, heatmap, sanctions, appels, tickets, enquêtes et journal d’audit.
 - **Anticheat** : 15 règles explicables, score de risque plafonné, triage humain et actions manuelles ; les actions automatiques sont désactivées par défaut.
 - **Communauté et RP** : portail public `/portal`, événements RP, sondages, base de connaissances, recrutements, planning staff, objectifs d’équipe et journal de bord.
 - **Économie et récompenses** : suivi des richesses et des transactions, primes en argent, objets et véhicules remis aux joueurs connectés.
@@ -88,7 +88,7 @@ Vérifié localement le 16 décembre 2026 :
 | --- | --- |
 | Catalogue | **42 modules `live`**, 0 `partial`, 0 `planned` |
 | Base de données | 58 modèles Prisma (59 tables avec `_prisma_migrations`), 27 migrations sur MariaDB |
-| Tests | `npm test` : **26** tests partagés, **8** tests API observation d’écran et tests Lua serveur/client de l’addon |
+| Tests | `npm test` : **26** tests partagés, **23** tests API (observation d’écran, journal de modération et temps réel de la fiche joueur) et tests Lua serveur/client de l’addon |
 | Typecheck | `npm run typecheck` : **0 erreur** |
 | Audit modules | `scripts/audit-modules.mjs` : **472/472** contrôles API/export authentifiés |
 | Audit comptes Steam | `scripts/audit-steam-accounts.mjs` : **48/48** contrôles |
@@ -237,7 +237,7 @@ Détails et limites : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Analytics et sauvegardes** : vérifiés sur les données locales ; leur intérêt réel dépend du volume de production. Une restauration restaure la configuration (métiers, modules, règles anticheat) et ne réinjecte pas les lignes de joueurs.
 - **Export CSV** : `GET /api/analytics/export.csv` est accessible avec la permission `analytics.view`.
 - **Couche commerciale** : offres et prix partagés, page `/pricing`, panneau de facturation, Checkout Stripe et webhook signé, pages CGU/confidentialité/mentions légales en brouillon. Stripe n’est pas configuré et l’activation automatique de l’offre après paiement n’est pas raccordée ; voir [docs/COMMERCIAL.md](docs/COMMERCIAL.md).
-- **Tests** : `npm test` couvre le catalogue partagé, la politique de mot de passe et les tests de non-régression de l’observation d’écran (bail actif et audit côté API, protocole de capture côté addon) ; les audits `scripts/audit-modules.mjs` (472 contrôles), `scripts/audit-steam-accounts.mjs` (48 contrôles) et `scripts/audit-player-auth.mjs` (36 contrôles) vérifient l’API locale. La CI exécute les tests (partagés, API écran, addon), le typecheck et l’export statique ; elle n’exécute pas de parcours navigateur. Les vérifications Chrome réelles (espace joueur et lien dossier joueur ↔ registre) sont listées dans [docs/AUDIT-MODULES.md](docs/AUDIT-MODULES.md) ; `npm run e2e` couvre les parcours principaux en local.
+- **Tests** : `npm test` couvre le catalogue partagé, la politique de mot de passe, les tests de non-régression de l’observation d’écran (bail actif et audit côté API, protocole de capture côté addon) le journal de modération unifié (actions avec résultat, sanctions, observations d’écran et permissions) et le temps réel de la fiche joueur (version minimale 0.2.5, agent hors ligne ou obsolète, diffusion des joueurs, sanctions et présence) ; les audits `scripts/audit-modules.mjs` (472 contrôles), `scripts/audit-steam-accounts.mjs` (48 contrôles) et `scripts/audit-player-auth.mjs` (36 contrôles) vérifient l’API locale. La CI exécute les tests (partagés, API écran et modération, addon), le typecheck et l’export statique ; elle n’exécute pas de parcours navigateur. Les vérifications Chrome réelles (espace joueur et lien dossier joueur ↔ registre) sont listées dans [docs/AUDIT-MODULES.md](docs/AUDIT-MODULES.md) ; `npm run e2e` couvre les parcours principaux en local.
 
 ---
 

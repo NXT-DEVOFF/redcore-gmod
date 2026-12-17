@@ -9,7 +9,16 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { JwtService } from '@nestjs/jwt';
-import type { ConsoleStream, LivePlayer, AgentMetrics, ServerStatus } from '@redcore/shared';
+import type {
+  AgentMetrics,
+  AgentPresenceEvent,
+  AgentPresenceSnapshot,
+  ConsoleStream,
+  LivePlayer,
+  PlayersUpdatedEvent,
+  SanctionsUpdatedEvent,
+  ServerStatus,
+} from '@redcore/shared';
 import { hasPermission, SOCKET_EVENTS } from '@redcore/shared';
 import type { Server, Socket } from 'socket.io';
 import { RedisService } from '../common/redis.service';
@@ -234,10 +243,31 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     );
   }
 
-  emitPlayers(serverId: string, players: LivePlayer[]): void {
-    this.server
-      ?.to(`server:${serverId}:players`)
-      .emit(SOCKET_EVENTS.playersUpdated, { serverId, players });
+  emitPlayers(serverId: string, players: LivePlayer[], agentVersion: string | null = null): void {
+    const payload: PlayersUpdatedEvent = {
+      serverId,
+      players,
+      agentVersion,
+      at: new Date().toISOString(),
+    };
+    // Les pages joueurs n'ont pas toutes un serveur selectionne : l'evenement
+    // est diffuse aux porteurs de players.view, en plus de la room serveur.
+    this.emitToPermissions(
+      SOCKET_EVENTS.playersUpdated,
+      ['players.view'],
+      payload,
+      [`server:${serverId}:players`],
+    );
+  }
+
+  emitSanctionsChanged(steamId: string, playerId: string | null = null): void {
+    const payload: SanctionsUpdatedEvent = { steamId, playerId, at: new Date().toISOString() };
+    this.emitToPermissions(SOCKET_EVENTS.sanctionsUpdated, ['players.view', 'sanctions.view'], payload);
+  }
+
+  emitAgentPresence(serverId: string, presence: AgentPresenceSnapshot): void {
+    const payload: AgentPresenceEvent = { serverId, ...presence };
+    this.emitToPermissions(SOCKET_EVENTS.agentPresence, ['players.view', 'servers.view'], payload);
   }
 
   emitMetrics(serverId: string, metrics: AgentMetrics): void {

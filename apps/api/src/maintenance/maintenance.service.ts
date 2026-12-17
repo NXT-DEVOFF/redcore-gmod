@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { agentVersionStatus } from '@redcore/shared';
 import { LiveStateService } from '../common/live-state.service';
 import { env } from '../config/env';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -18,6 +19,7 @@ import { isAgentOnline } from '../servers/servers.mapper';
 export class MaintenanceService implements OnModuleInit {
   private readonly logger = new Logger('Maintenance');
   private tickRunning = false;
+  private retentionRunning = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -38,8 +40,23 @@ export class MaintenanceService implements OnModuleInit {
     if (this.tickRunning) return;
     this.tickRunning = true;
     try {
-      await this.detectOfflineAgents();
-      await this.reconcilePterodactyl();
+      // Chaque etape est isolee : une base ou un panel momentanement
+      // indisponible ne doit pas empecher le nettoyage memoire ni les autres
+      // surveillances de tourner.
+      try {
+        await this.detectOfflineAgents();
+      } catch (error) {
+        this.logger.warn(
+          `Detection des agents hors ligne impossible : ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      try {
+        await this.reconcilePterodactyl();
+      } catch (error) {
+        this.logger.warn(
+          `Reconciliation Pterodactyl impossible : ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
       this.liveState.prune();
     } finally {
       this.tickRunning = false;
@@ -55,6 +72,7 @@ export class MaintenanceService implements OnModuleInit {
         status: true,
         maintenance: true,
         agentLastSeenAt: true,
+        agentVersion: true,
         agentTokenHash: true,
         pterodactylIdentifier: true,
       },
@@ -65,7 +83,7 @@ export class MaintenanceService implements OnModuleInit {
       if (!lastSeenAt) continue;
       // Un jeton revoque est un etat volontaire : ne pas alerter comme une panne.
       if (!server.agentTokenHash) continue;
-      if (isAgentOnline(lastSeenAt)) continue;
+      if (this.liveState.isAgentOnline(server.id) || isAgentOnline(lastSeenAt)) continue;
       if (server.status === 'MAINTENANCE') continue;
 
       // Un evenement OFFLINE deja cree depuis le dernier heartbeat signifie que
@@ -88,6 +106,16 @@ export class MaintenanceService implements OnModuleInit {
           data: { status: 'OFFLINE' },
         });
         this.realtime.emitServerStatus(server.id, 'OFFLINE');
+      }
+
+      if (!alreadySignalled) {
+        const version = server.agentVersion ?? null;
+        this.realtime.emitAgentPresence(server.id, {
+          online: false,
+          version,
+          ...agentVersionStatus(version),
+          lastSeenAt: lastSeenAt.toISOString(),
+        });
       }
 
       if (alreadySignalled) continue;
@@ -153,6 +181,20 @@ export class MaintenanceService implements OnModuleInit {
 
   @Cron('15 4 * * *')
   async applyRetention(): Promise<void> {
+    if (this.retentionRunning) return;
+    this.retentionRunning = true;
+    try {
+      await this.runRetention();
+    } catch (error) {
+      this.logger.warn(
+        `Retention non appliquee : ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      this.retentionRunning = false;
+    }
+  }
+
+  private async runRetention(): Promise<void> {
     const now = Date.now();
     const consoleCutoff = new Date(now - env.consoleRetentionDays * 86_400_000);
     const metricsCutoff = new Date(now - env.metricsRetentionDays * 86_400_000);

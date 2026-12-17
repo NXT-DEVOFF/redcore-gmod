@@ -8,8 +8,10 @@ import cookieParser from 'cookie-parser';
 import { json, urlencoded } from 'express';
 import type { Response } from 'express';
 import helmet from 'helmet';
+import type { Server } from 'node:http';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { configureHttpServer, installProcessErrorHandlers } from './common/runtime';
 import { env } from './config/env';
 
 async function bootstrap(): Promise<void> {
@@ -174,9 +176,47 @@ async function bootstrap(): Promise<void> {
     });
   }
 
+  const server = app.getHttpServer() as Server;
+  configureHttpServer(server);
+  server.on('error', (error) => {
+    logger.error(`Erreur du serveur HTTP : ${error.message}`, error.stack);
+  });
+
+  let shuttingDown = false;
+  const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.log(`Signal ${signal} recu : arret propre de l'API.`);
+    const forceExit = setTimeout(() => {
+      logger.warn('Arret force apres 10 s.');
+      process.exit(1);
+    }, 10_000);
+    forceExit.unref();
+    try {
+      await app.close();
+      clearTimeout(forceExit);
+      process.exit(0);
+    } catch (error) {
+      logger.error(
+        `Erreur pendant l'arret : ${error instanceof Error ? error.message : String(error)}`,
+      );
+      process.exit(1);
+    }
+  };
+  process.once('SIGTERM', () => void shutdown('SIGTERM'));
+  process.once('SIGINT', () => void shutdown('SIGINT'));
+  installProcessErrorHandlers(logger, () => void shutdown('uncaughtException'));
+
   await app.listen(env.port, env.host);
   logger.log(`API REDCORE disponible sur http://${env.host}:${env.port}/api`);
   if (!env.isProd) logger.log(`Documentation OpenAPI : http://localhost:${env.port}/api/docs`);
 }
 
-void bootstrap();
+bootstrap().catch((error: unknown) => {
+  const logger = new Logger('Bootstrap');
+  logger.error(
+    `Demarrage impossible : ${error instanceof Error ? error.message : String(error)}`,
+    error instanceof Error ? error.stack : undefined,
+  );
+  process.exit(1);
+});

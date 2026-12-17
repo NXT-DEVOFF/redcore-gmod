@@ -9,6 +9,8 @@ import {
 import { Prisma } from '@prisma/client';
 import type { Request, Response } from 'express';
 
+const DATABASE_UNAVAILABLE_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024']);
+
 interface ErrorBody {
   statusCode: number;
   code: string;
@@ -51,7 +53,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
         details = record.details;
       }
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
-      if (exception.code === 'P2002') {
+      if (DATABASE_UNAVAILABLE_CODES.has(exception.code)) {
+        status = HttpStatus.SERVICE_UNAVAILABLE;
+        code = 'DATABASE_UNAVAILABLE';
+        message = 'Base de donnees temporairement indisponible.';
+      } else if (exception.code === 'P2002') {
         status = HttpStatus.CONFLICT;
         code = 'ALREADY_EXISTS';
         message = 'Cette ressource existe deja (valeur unique en conflit).';
@@ -68,10 +74,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
         code = `PRISMA_${exception.code}`;
         message = 'La base de donnees a refuse cette operation.';
       }
-    } else if (exception instanceof Prisma.PrismaClientInitializationError) {
+    } else if (
+      exception instanceof Prisma.PrismaClientInitializationError ||
+      exception instanceof Prisma.PrismaClientRustPanicError ||
+      (exception instanceof Prisma.PrismaClientUnknownRequestError &&
+        /can't reach database|connection pool|timed out|server has closed/i.test(exception.message))
+    ) {
       status = HttpStatus.SERVICE_UNAVAILABLE;
       code = 'DATABASE_UNAVAILABLE';
-      message = 'Base de donnees indisponible.';
+      message = 'Base de donnees temporairement indisponible.';
     }
 
     if (status >= 500) {

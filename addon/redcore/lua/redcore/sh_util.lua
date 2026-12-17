@@ -18,6 +18,14 @@ function RC.Debug(fmt, ...)
     MsgC(Color(109, 119, 137), "[REDCORE:debug] ", message, "\n")
 end
 
+--- Decode un JSON sans laisser une erreur remonter si la reponse est vide ou corrompue.
+function RC.DecodeJson(raw)
+    if not isstring(raw) or raw == "" then return nil end
+    local ok, parsed = pcall(util.JSONToTable, raw)
+    if ok and istable(parsed) then return parsed end
+    return nil
+end
+
 --- Encode un tableau comme un vrai tableau JSON (evite la ambiguite {} / [] de util.TableToJSON).
 function RC.JsonArray(list, encoder)
     local parts = {}

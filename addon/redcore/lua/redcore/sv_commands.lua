@@ -5,12 +5,21 @@ local RC = REDCORE
 local CONSOLE_BLOCKLIST = {
     quit = true,
     exit = true,
+    _restart = true,
+    restart = true,
+    rcon_password = true,
 }
+
+local MAX_TELEPORT_COORD = 32768
+
+local function isFiniteNumber(value)
+    return isnumber(value) and value == value and value ~= math.huge and value ~= -math.huge
+end
 
 local function findPlayer(steamId)
     if not isstring(steamId) then return nil end
     for _, ply in ipairs(player.GetAll()) do
-        if ply:SteamID64() == steamId then return ply end
+        if IsValid(ply) and ply:SteamID64() == steamId then return ply end
     end
     return nil
 end
@@ -26,6 +35,7 @@ end
 
 --- Execute une commande delivree par le backend. Retourne ok, sortie.
 function RC.ExecuteCommand(command)
+    if not istable(command) then return false, "Commande invalide." end
     local kind = string.lower(tostring(command.type or ""))
     local payload = istable(command.payload) and command.payload or {}
     local config = RC.GetConfig()
@@ -36,8 +46,18 @@ function RC.ExecuteCommand(command)
         end
         local line = text(payload.command, 500)
         if not line then return false, "Commande vide." end
-        local first = string.lower(string.match(line, "^%s*(%S+)") or "")
-        if CONSOLE_BLOCKLIST[first] then
+        if string.find(line, "[\r\n;]") then
+            return false, "Commande refusee : une seule ligne sans separateur ; est autorisee."
+        end
+        local first = string.lower(string.match(line, "^%s*([^%s]+)") or "")
+        first = string.gsub(first, "^[\"']+", "")
+        first = string.gsub(first, "[\"']+$", "")
+        first = string.gsub(first, "^[%+%-]+", "")
+        if
+            CONSOLE_BLOCKLIST[first]
+            or string.sub(first, 1, 4) == "lua_"
+            or string.sub(first, 1, 8) == "redcore_"
+        then
             return false, "Commande bloquee par l'agent : " .. first
         end
         RC.QueueConsole(line, "COMMAND")
@@ -72,6 +92,7 @@ function RC.ExecuteCommand(command)
     if kind == "files" then
         local path = string.lower(tostring(payload.path or "addons"))
         path = string.gsub(path, "/+$", "")
+        if #path > 200 then return false, "Chemin trop long." end
         local validPath = path == "addons" or string.match(path, "^addons/[%w_%-%./]+$")
         if not validPath or string.find(path, "..", 1, true) or string.find(path, "//", 1, true) then
             return false, "Chemin refuse : seul le dossier addons est explorable."
@@ -167,16 +188,16 @@ function RC.ExecuteCommand(command)
         if not IsValid(vehicle) then
             return false, "Creation du vehicule impossible : " .. class
         end
-        vehicle:SetPos(target:GetPos() + target:GetForward() * 140 + Vector(0, 0, 24))
-        vehicle:SetAngles(Angle(0, target:EyeAngles().y, 0))
         local spawned, spawnError = pcall(function()
+            vehicle:SetPos(target:GetPos() + target:GetForward() * 140 + Vector(0, 0, 24))
+            vehicle:SetAngles(Angle(0, target:EyeAngles().y, 0))
             vehicle:Spawn()
+            vehicle:Activate()
         end)
         if not spawned or not IsValid(vehicle) then
             if IsValid(vehicle) then vehicle:Remove() end
             return false, "Spawn du vehicule refuse : " .. tostring(spawnError)
         end
-        vehicle:Activate()
         local entered, enterResult = pcall(function()
             return target:EnterVehicle(vehicle)
         end)
@@ -206,8 +227,11 @@ function RC.ExecuteCommand(command)
 
     if kind == "teleport" then
         local x, y, z = payload.x, payload.y, payload.z
-        if not (isnumber(x) and isnumber(y) and isnumber(z)) then
+        if not (isFiniteNumber(x) and isFiniteNumber(y) and isFiniteNumber(z)) then
             return false, "Coordonnees invalides."
+        end
+        if math.abs(x) > MAX_TELEPORT_COORD or math.abs(y) > MAX_TELEPORT_COORD or math.abs(z) > MAX_TELEPORT_COORD then
+            return false, "Coordonnees hors limites."
         end
         target:SetPos(Vector(x, y, z))
         return true, "Joueur teleporte."

@@ -101,7 +101,7 @@ export class AgentController {
   }
 
   @Get('commands')
-  @ApiOperation({ summary: 'Recupere les commandes en attente (livraison unique)' })
+  @ApiOperation({ summary: 'Recupere les commandes en attente ou non confirmees (reprise apres 30 s)' })
   async commands(@Req() request: RequestWithUser) {
     return this.agent.pollCommands(this.context(request));
   }

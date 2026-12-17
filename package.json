@@ -16,7 +16,7 @@
     "dev:web": "npm run dev --workspace @redcore/web",
     "build": "npm run build --workspace @redcore/shared && npm run build --workspace @redcore/api && npm run build --workspace @redcore/web",
     "typecheck": "npm run typecheck --workspace @redcore/shared && npm run typecheck --workspace @redcore/api && npm run typecheck --workspace @redcore/web",
-    "test": "npm run build --workspace @redcore/shared && npm run build --workspace @redcore/api && node --test packages/shared/test/shared.test.mjs apps/api/test/player-screen.test.mjs && node scripts/test-addon.cjs",
+    "test": "npm run build --workspace @redcore/shared && npm run build --workspace @redcore/api && node --test packages/shared/test/shared.test.mjs apps/api/test/player-screen.test.mjs apps/api/test/player-moderation-log.test.mjs apps/api/test/player-realtime.test.mjs apps/api/test/agent-commands.test.mjs apps/api/test/runtime-resilience.test.mjs && node scripts/test-addon.cjs",
     "test:addon": "node scripts/test-addon.cjs",
     "audit:steam": "node scripts/audit-steam-accounts.mjs",
     "audit:player-auth": "node scripts/audit-player-auth.mjs",

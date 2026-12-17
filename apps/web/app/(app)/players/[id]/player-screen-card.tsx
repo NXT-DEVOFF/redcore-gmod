@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { Eye, Monitor, Square } from 'lucide-react';
+import { MIN_AGENT_VERSION } from '@redcore/shared';
 import { api, apiUrl, errorMessage } from '@/lib/api';
 import { formatBytes, formatRelative } from '@/lib/format';
 import { useToast } from '@/components/toast';
@@ -27,14 +28,18 @@ export interface PlayerScreenCardProps {
   playerId: string;
   playerName: string;
   online: boolean;
+  agentReady?: boolean;
   className?: string;
+  onChanged?: () => void | Promise<void>;
 }
 
 export function PlayerScreenCard({
   playerId,
   playerName,
   online,
+  agentReady = true,
   className,
+  onChanged,
 }: PlayerScreenCardProps): React.ReactElement {
   const toast = useToast();
   const [watching, setWatching] = React.useState(false);
@@ -107,9 +112,20 @@ export function PlayerScreenCard({
     return () => window.clearTimeout(timer);
   }, [watching, screen?.frame?.capturedAt]);
 
+  // Si l'agent devient hors ligne ou obsolete pendant l'observation, on l'arrete.
+  React.useEffect(() => {
+    if (agentReady || !watching) return;
+    setWatching(false);
+    setScreen(null);
+    setScreenError(
+      `Observation arrêtée : l’agent GMod doit être en ligne avec la version ${MIN_AGENT_VERSION} ou plus.`,
+    );
+  }, [agentReady, watching]);
+
   const screenSrc = screen?.frame ? `data:${screen.frame.mimeType};base64,${screen.frame.imageBase64}` : null;
 
   const startScreen = async () => {
+    if (!online || !agentReady) return;
     setScreenBusy(true);
     setScreenError(null);
     setScreenTimedOut(false);
@@ -120,6 +136,7 @@ export function PlayerScreenCard({
       });
       setScreen(null);
       setWatching(true);
+      void onChanged?.();
     } catch (caught) {
       const message = errorMessage(caught);
       setScreenError(message);
@@ -129,11 +146,23 @@ export function PlayerScreenCard({
     }
   };
 
-  const stopScreen = () => {
-    setWatching(false);
-    setScreen(null);
-    setScreenError(null);
-    setScreenTimedOut(false);
+  const stopScreen = async () => {
+    setScreenBusy(true);
+    try {
+      await api(`/players/${playerId}/screen/watch`, {
+        method: 'POST',
+        body: JSON.stringify({ active: false }),
+      });
+    } catch {
+      // Le bail expire de lui-meme : l'affichage local s'arrete quand meme.
+    } finally {
+      setWatching(false);
+      setScreen(null);
+      setScreenError(null);
+      setScreenTimedOut(false);
+      setScreenBusy(false);
+      void onChanged?.();
+    }
   };
 
   return (
@@ -164,6 +193,12 @@ export function PlayerScreenCard({
           </InlineNotice>
         ) : null}
 
+        {online && !agentReady ? (
+          <InlineNotice tone="warning">
+            Observation indisponible : l’agent GMod doit être en ligne avec la version {MIN_AGENT_VERSION} ou plus.
+          </InlineNotice>
+        ) : null}
+
         <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg border border-line bg-black">
           {watching && screenSrc ? (
             <img src={screenSrc} alt={`Écran en jeu de ${playerName}`} className="h-full w-full object-contain" />
@@ -172,7 +207,7 @@ export function PlayerScreenCard({
               <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-line-strong border-t-accent" />
               <p className="mt-3 text-[12px] text-muted">En attente de la première image…</p>
               <p className="mt-1 text-[11px] text-faint">
-                Le joueur doit être en jeu, menu Échap fermé, avec l’addon REDCORE 0.2.5 chargé.
+                Le joueur doit être en jeu, menu Échap fermé, avec l’addon REDCORE {MIN_AGENT_VERSION} chargé.
               </p>
             </div>
           ) : (
@@ -200,7 +235,7 @@ export function PlayerScreenCard({
           </div>
           <div className="flex flex-wrap gap-2">
             {watching ? (
-              <Button size="sm" variant="danger" onClick={stopScreen}>
+              <Button size="sm" variant="danger" loading={screenBusy} onClick={() => void stopScreen()}>
                 <Square className="h-3.5 w-3.5" /> Arrêter
               </Button>
             ) : (
@@ -208,7 +243,7 @@ export function PlayerScreenCard({
                 size="sm"
                 variant="primary"
                 loading={screenBusy}
-                disabled={!online}
+                disabled={!online || !agentReady}
                 onClick={() => void startScreen()}
               >
                 <Eye className="h-3.5 w-3.5" /> Regarder l’écran
@@ -220,8 +255,8 @@ export function PlayerScreenCard({
         {screenError ? <InlineNotice tone="danger">{screenError}</InlineNotice> : null}
         {watching && screenTimedOut && !screen?.frame ? (
           <InlineNotice tone="warning">
-            Aucune image reçue pour le moment. Vérifiez que le serveur exécute bien l’addon REDCORE 0.2.5, que le
-            joueur a le menu Échap fermé et que la capture ne dépasse pas la taille maximale (580 Ko).
+            Aucune image reçue pour le moment. Vérifiez que le serveur exécute bien l’addon REDCORE {MIN_AGENT_VERSION},
+            que le joueur a le menu Échap fermé et que la capture ne dépasse pas la taille maximale (580 Ko).
           </InlineNotice>
         ) : null}
 

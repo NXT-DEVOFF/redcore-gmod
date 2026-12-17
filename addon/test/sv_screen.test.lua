@@ -19,7 +19,18 @@ local base64Calls = {}
 local logs = {}
 local jsonMap = {}
 local base64Result = nil
+local base64Throws = false
+local readThrows = false
+local postThrows = false
 local postLaunch = true
+local hooks = {}
+
+hook = {
+    Add = function(event, name, fn)
+        hooks[event] = hooks[event] or {}
+        hooks[event][name] = fn
+    end,
+}
 
 local target = { valid = true, name = "Joueur Test", steamId = STEAM_ID, chats = {} }
 function target:IsBot() return false end
@@ -46,6 +57,7 @@ util = {
     TableToJSON = function(value) return value end,
     Base64Encode = function(raw, inline)
         base64Calls[#base64Calls + 1] = { raw = raw, inline = inline }
+        if base64Throws then error("encodage base64 indisponible") end
         if base64Result ~= nil then return base64Result end
         return "QUJDREVGR0g="
     end,
@@ -71,7 +83,10 @@ net = {
         error("SendToServer ne doit pas etre appele cote serveur")
     end,
     Receive = function(name, fn) receives[name] = fn end,
-    ReadString = function() return table.remove(readQueue, 1) end,
+    ReadString = function()
+        if readThrows then error("lecture net invalide") end
+        return table.remove(readQueue, 1)
+    end,
     ReadUInt = function() return table.remove(readQueue, 1) end,
     ReadData = function() return table.remove(readQueue, 1) end,
 }
@@ -86,6 +101,7 @@ timer = {
 
 REDCORE = {
     Prefix = "[REDCORE]",
+    DecodeJson = function(raw) return jsonMap[raw] or {} end,
     IsConfigured = function() return true end,
     QueueConsole = function(message) logs[#logs + 1] = message end,
     Get = function(path, callback, silent)
@@ -94,6 +110,7 @@ REDCORE = {
     end,
     Post = function(path, body, callback, silent)
         postCalls[#postCalls + 1] = { path = path, body = body, callback = callback, silent = silent }
+        if postThrows then error("envoi image en erreur") end
         return postLaunch
     end,
 }
@@ -115,6 +132,9 @@ local function reset(nowStart)
     logs = {}
     jsonMap = {}
     base64Result = nil
+    base64Throws = false
+    readThrows = false
+    postThrows = false
     postLaunch = true
     target.chats = {}
     target.valid = true
@@ -299,6 +319,43 @@ rejected("taille annoncee incoherente", function(req)
     deliver(target, req, 1920, 1080, 100, 1, 2, string.sub(raw60, 1, 30))
     deliver(target, req, 1920, 1080, 100, 2, 2, string.sub(raw60, 31, 60))
 end)
+rejected("identifiant trop long", function(req)
+    deliver(target, string.rep("x", 97), 1920, 1080, #valid100, 1, 1, valid100)
+end)
+rejected("lecture net en erreur", function(req)
+    readThrows = true
+    deliver(target, req, 1920, 1080, #valid100, 1, 1, valid100)
+    readThrows = false
+end)
+
+-- Un morceau absent ou tronque est ignore sans detruire la demande en cours.
+local nilChunkRequestId = observe(100)
+readQueue = { nilChunkRequestId, 1920, 1080, #valid100, 1, 1, #valid100 }
+receives["redcore_screen_res"](nil, target)
+readThrows = false
+assertNoUpload("morceau absent")
+deliver(target, nilChunkRequestId, 1920, 1080, #valid100, 1, 1, valid100, #valid100 + 20)
+assertNoUpload("longueur annoncee differente du morceau")
+deliver(target, nilChunkRequestId, 1920, 1080, #valid100, 1, 1, valid100)
+assert(#base64Calls == 1 and #postCalls == 1, "demande conservee apres morceau invalide")
+
+-- Des dimensions hors bornes sont refusees sans detruire la demande.
+local dimsRequestId = observe(100)
+deliver(target, dimsRequestId, 0, 1080, #valid100, 1, 1, valid100)
+deliver(target, dimsRequestId, 1920, 5000, #valid100, 1, 1, valid100)
+assertNoUpload("dimensions hors limites")
+deliver(target, dimsRequestId, 1920, 1080, #valid100, 1, 1, valid100)
+assert(#base64Calls == 1 and #postCalls == 1, "demande conservee apres dimensions invalides")
+
+-- Une somme de morceaux superieure a la taille annoncee annule la demande.
+local overflowRequestId = observe(100)
+local chunk40 = jpegPayload(40, "O")
+deliver(target, overflowRequestId, 1920, 1080, 100, 1, 3, chunk40)
+deliver(target, overflowRequestId, 1920, 1080, 100, 2, 3, chunk40)
+deliver(target, overflowRequestId, 1920, 1080, 100, 3, 3, chunk40)
+assertNoUpload("somme des morceaux superieure a la taille annoncee")
+deliver(target, overflowRequestId, 1920, 1080, 100, 1, 1, jpegPayload(100, "O"))
+assertNoUpload("demande annulee apres depassement de taille")
 
 -- Un index hors limites est ignore sans detruire la demande en cours.
 local indexRequestId = observe(100)
@@ -341,6 +398,39 @@ assert(#base64Calls == 1 and #postCalls == 1, "tentative d'envoi")
 now = now + 0.9
 tick()
 assert(#sentNet == 2, "capture relancee apres echec de lancement de l'upload")
+
+local base64ErrorRequestId = observe(100)
+base64Throws = true
+deliver(target, base64ErrorRequestId, 1920, 1080, #valid100, 1, 1, valid100)
+base64Throws = false
+assert(#base64Calls == 1 and #postCalls == 0, "erreur base64 absorbee")
+now = now + 0.9
+tick()
+assert(#sentNet == 2, "capture relancee apres erreur base64")
+
+local postThrowRequestId = observe(100)
+postThrows = true
+deliver(target, postThrowRequestId, 1920, 1080, #valid100, 1, 1, valid100)
+postThrows = false
+assert(#base64Calls == 1 and #postCalls == 1, "tentative d'envoi en erreur")
+now = now + 0.9
+tick()
+assert(#sentNet == 2, "capture relancee apres erreur de RC.Post")
+
+-- 4 bis. Deconnexion : demande annulee, reobservation notifiee a nouveau.
+local disconnectRequestId = observe(100)
+assert(#target.chats == 1 and #logs == 1, "notification initiale")
+hooks.PlayerDisconnected.RedcoreScreenDisconnect(target)
+deliver(target, disconnectRequestId, 1920, 1080, #valid100, 1, 1, valid100)
+assertNoUpload("demande annulee a la deconnexion")
+now = now + 1.1
+tick()
+assert(#getCalls == 2, "interrogation apres reconnexion")
+getCalls[2].callback(200, "OBSERVED")
+assert(#target.chats == 2, "le joueur reconnecte est prevenu a nouveau")
+assert(#logs == 2, "nouvelle observation journalisee")
+tick()
+assert(#sentNet == 2, "capture relancee apres reconnexion")
 
 -- 5. Echecs repetes de l'interrogation : l'observation survit a 3 echecs, s'arrete au 4e, puis reprend.
 reset(100)

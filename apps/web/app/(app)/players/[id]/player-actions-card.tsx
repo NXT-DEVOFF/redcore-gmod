@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { Ban, LogOut, MapPin, MessageSquare, Play, ShieldAlert, Skull, Snowflake } from 'lucide-react';
+import { MIN_AGENT_VERSION } from '@redcore/shared';
 import { api, errorMessage } from '@/lib/api';
 import { useToast } from '@/components/toast';
 import {
@@ -78,21 +79,25 @@ export interface PlayerActionsCardProps {
   player: PlayerActionsTarget;
   canAct: boolean;
   canSanction: boolean;
+  agentReady?: boolean;
   onSanctionClick: () => void;
+  onChanged?: () => void | Promise<void>;
 }
 
 export function PlayerActionsCard({
   player,
   canAct,
   canSanction,
+  agentReady = true,
   onSanctionClick,
+  onChanged,
 }: PlayerActionsCardProps): React.ReactElement {
   const toast = useToast();
   const [action, setAction] = React.useState<ActionState | null>(null);
   const [actionBusy, setActionBusy] = React.useState(false);
 
   const liveServerId = player.live?.serverId ?? null;
-  const canActNow = canAct && player.online && Boolean(liveServerId);
+  const canActNow = canAct && player.online && Boolean(liveServerId) && agentReady;
   const actionMeta = action ? PLAYER_ACTIONS[action.type] : null;
   const actionReady = (() => {
     if (!action || !actionMeta) return false;
@@ -115,7 +120,7 @@ export function PlayerActionsCard({
   };
 
   const submitAction = async () => {
-    if (!action || !actionMeta || !liveServerId) return;
+    if (!action || !actionMeta || !liveServerId || !agentReady) return;
     setActionBusy(true);
     try {
       let payload: Record<string, unknown> = { steamId: player.steamId };
@@ -142,6 +147,7 @@ export function PlayerActionsCard({
       });
       toast.success(`${actionMeta.label} envoyé à l’agent`, 'L’action sera exécutée au prochain cycle de l’agent (quelques secondes).');
       setAction(null);
+      void onChanged?.();
     } catch (caught) {
       toast.error('Action impossible', errorMessage(caught));
     } finally {
@@ -164,6 +170,11 @@ export function PlayerActionsCard({
           {!player.online || !liveServerId ? (
             <InlineNotice tone="info">
               Le joueur doit être connecté sur un serveur dont l’agent est en ligne pour recevoir une action en jeu.
+            </InlineNotice>
+          ) : !agentReady ? (
+            <InlineNotice tone="warning">
+              Actions en jeu indisponibles : l’agent GMod doit être en ligne avec la version {MIN_AGENT_VERSION} ou
+              plus.
             </InlineNotice>
           ) : null}
 
@@ -197,7 +208,7 @@ export function PlayerActionsCard({
           ) : null}
 
           <p className="text-[11px] leading-relaxed text-faint">
-            Chaque action est journalisée dans l’audit. Les actions en jeu nécessitent l’addon REDCORE 0.2.5 (ou
+            Chaque action est journalisée dans l’audit. Les actions en jeu nécessitent l’addon REDCORE {MIN_AGENT_VERSION} (ou
             plus) chargé sur le serveur.
           </p>
         </CardBody>
@@ -220,7 +231,7 @@ export function PlayerActionsCard({
               size="sm"
               variant={actionMeta?.danger ? 'danger' : 'primary'}
               loading={actionBusy}
-              disabled={!actionReady || !liveServerId}
+              disabled={!actionReady || !liveServerId || !agentReady}
               onClick={() => void submitAction()}
             >
               {actionMeta?.confirm ?? 'Confirmer'}

@@ -71,7 +71,7 @@ const STAFF_A = makeActor('staff-a');
 const STAFF_B = makeActor('staff-b');
 const CONTEXT = { ip: '203.0.113.10', userAgent: 'REDCORE-test/1.0' };
 
-function makeHarness({ online = true } = {}) {
+function makeHarness({ online = true, agentVersion = '0.2.5', snapshotVersion = agentVersion } = {}) {
   const audits = [];
   const players = new Map([
     [PLAYER_ID, { id: PLAYER_ID, steamId: STEAM_ID, name: 'Joueur Test' }],
@@ -91,9 +91,13 @@ function makeHarness({ online = true } = {}) {
         return player ? { ...player } : null;
       },
     },
+    gameServer: {
+      findUnique: async () => ({ agentVersion }),
+    },
   };
   const liveState = {
     findPlayer: (steamId) => livePlayers.get(steamId) ?? null,
+    getSnapshot: () => ({ agentVersion: snapshotVersion, connected: true }),
   };
   const audit = {
     log: async (entry) => {
@@ -353,6 +357,34 @@ test('joueur hors ligne ou inconnu : refus explicite et aucun audit', async () =
     isHttpError(404, 'PLAYER_NOT_FOUND'),
   );
   assert.equal(harness.audits.length, 0);
+});
+
+test('agent obsolete ou version inconnue : observation refusee cote serveur sans audit', async () => {
+  const outdated = makeHarness({ agentVersion: '0.2.3' });
+  await assert.rejects(
+    () => outdated.service.watch(PLAYER_ID, true, STAFF_A, CONTEXT),
+    isHttpError(409, 'AGENT_VERSION_UNSUPPORTED'),
+  );
+  assert.equal(outdated.audits.length, 0);
+  assert.deepEqual(outdated.service.agentRequests(SERVER_ID), {
+    requests: [],
+    ttlSec: WATCH_TTL_SEC,
+  });
+
+  // Version absente de l'etat memoire : repli sur la version enregistree en base.
+  const dbOutdated = makeHarness({ snapshotVersion: null, agentVersion: '0.2.3' });
+  await assert.rejects(
+    () => dbOutdated.service.watch(PLAYER_ID, true, STAFF_A, CONTEXT),
+    isHttpError(409, 'AGENT_VERSION_UNSUPPORTED'),
+  );
+  assert.equal(dbOutdated.audits.length, 0);
+
+  const unknown = makeHarness({ agentVersion: null });
+  await assert.rejects(
+    () => unknown.service.watch(PLAYER_ID, true, STAFF_A, CONTEXT),
+    isHttpError(409, 'AGENT_VERSION_UNSUPPORTED'),
+  );
+  assert.equal(unknown.audits.length, 0);
 });
 
 test('ingestion image : format, taille, signature et metadonnees validees', async () => {

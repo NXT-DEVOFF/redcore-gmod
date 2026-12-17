@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   CircleStop,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { LivePlayer, ServerView } from '@redcore/shared';
 import { api, errorMessage } from '@/lib/api';
+import { useRouteId } from '@/lib/route-id';
 import { useSession } from '@/lib/session';
 import { useAsync } from '@/lib/use-async';
 import { useRealtime } from '@/lib/use-realtime';
@@ -114,8 +115,7 @@ interface ConfirmState {
 }
 
 export default function ServerDetailPage(): React.ReactElement {
-  const params = useParams<{ id: string }>();
-  const id = typeof params?.id === 'string' ? params.id : '';
+  const id = useRouteId('servers');
   const router = useRouter();
   const toast = useToast();
   const { can } = useSession();

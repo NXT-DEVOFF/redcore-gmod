@@ -22,3 +22,5 @@ export * from './planning';
 export * from './goals';
 export * from './steam-accounts';
 export * from './player-auth';
+export * from './moderation-log';
+export * from './agent';

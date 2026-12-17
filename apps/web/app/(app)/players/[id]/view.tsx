@@ -2,11 +2,17 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
 import { ArrowLeft, ArrowRight, Clock, Gamepad2, ShieldAlert, Users } from 'lucide-react';
-import { steamAccountStatusLabel, type SteamAccountStatus } from '@redcore/shared';
+import {
+  agentVersionStatus,
+  steamAccountStatusLabel,
+  type PlayersUpdatedEvent,
+  type SteamAccountStatus,
+} from '@redcore/shared';
 import { api } from '@/lib/api';
+import { useRouteId } from '@/lib/route-id';
 import { useAsync } from '@/lib/use-async';
+import { useRealtime } from '@/lib/use-realtime';
 import { useSession } from '@/lib/session';
 import { formatDateTime, formatDuration, formatRelative } from '@/lib/format';
 import {
@@ -24,10 +30,12 @@ import {
   Th,
 } from '@/components/ui';
 import { PlayerActionsCard } from './player-actions-card';
+import { PlayerAgentBadge, PlayerAgentNotice } from './player-agent-notice';
 import { PlayerSanctionModal } from './player-sanction-modal';
 import { PlayerSanctionsCard } from './player-sanctions-card';
 import { PlayerScreenCard } from './player-screen-card';
-import type { PlayerDetail } from './types';
+import { PlayerModerationLogCard } from './player-moderation-log-card';
+import type { PlayerAgentStatus, PlayerDetail } from './types';
 
 const STEAM_STATUS_TONES: Record<SteamAccountStatus, 'success' | 'warning' | 'muted'> = {
   ACTIVE: 'success',
@@ -35,17 +43,164 @@ const STEAM_STATUS_TONES: Record<SteamAccountStatus, 'success' | 'warning' | 'mu
   DISABLED: 'muted',
 };
 
+function applyAgentSnapshot(
+  agent: PlayerAgentStatus,
+  snapshot: Pick<PlayersUpdatedEvent, 'agentVersion' | 'at'>,
+): PlayerAgentStatus {
+  const version = snapshot.agentVersion ?? agent.version;
+  return {
+    ...agent,
+    online: true,
+    version,
+    ...agentVersionStatus(version),
+    lastSeenAt: snapshot.at ?? new Date().toISOString(),
+  };
+}
+
 export default function PlayerDetailPage(): React.ReactElement {
-  const params = useParams<{ id: string }>();
-  const id = typeof params?.id === 'string' ? params.id : '';
+  const id = useRouteId('players');
   const { can } = useSession();
   const canViewSteam = can('steam-accounts.view');
   const canScreen = can('players.screen');
   const canAct = can('players.action');
   const canSanction = can('sanctions.manage');
 
-  const { data, loading, error, reload } = useAsync<PlayerDetail>(() => api<PlayerDetail>(`/players/${id}`), [id]);
+  const { data, loading, error, reload, setData } = useAsync<PlayerDetail>(() => api<PlayerDetail>(`/players/${id}`), [id]);
   const [sanctionOpen, setSanctionOpen] = React.useState(false);
+
+  // Regroupe les rafraichissements provoques par plusieurs evenements proches.
+  const refreshTimer = React.useRef<number | null>(null);
+  const scheduleReload = React.useCallback(() => {
+    if (refreshTimer.current !== null) return;
+    refreshTimer.current = window.setTimeout(() => {
+      refreshTimer.current = null;
+      void reload(true);
+    }, 200);
+  }, [reload]);
+  React.useEffect(
+    () => () => {
+      if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
+    },
+    [],
+  );
+
+  const { connected } = useRealtime({
+    onPlayers: (payload) => {
+      const current = data;
+      if (!current) return;
+      const liveServerId = current.player.live?.serverId ?? null;
+      const entry = payload.players.find((candidate) => candidate.steamId === current.player.steamId);
+
+      if (entry) {
+        if (liveServerId === payload.serverId && current.player.live) {
+          // Meme serveur : le snapshot de l'agent met a jour le ping et le metier sans attendre l'API.
+          setData((previous) => {
+            if (!previous.player.live || previous.player.live.serverId !== payload.serverId) return previous;
+            const agent =
+              previous.agent && previous.agent.serverId === payload.serverId
+                ? applyAgentSnapshot(previous.agent, payload)
+                : previous.agent;
+            return {
+              ...previous,
+              agent,
+              player: {
+                ...previous.player,
+                online: true,
+                live: {
+                  ...previous.player.live,
+                  job: entry.job ?? null,
+                  ping: entry.ping ?? null,
+                  position: entry.position ?? null,
+                },
+              },
+            };
+          });
+        } else {
+          // Connexion ou changement de serveur : le nom du serveur et l'agent doivent etre recharges.
+          scheduleReload();
+        }
+        return;
+      }
+
+      if (current.player.online && liveServerId === payload.serverId) {
+        // Le joueur a quitte le serveur courant : statut, session et agent a recharger.
+        scheduleReload();
+        return;
+      }
+
+      if (current.agent?.serverId === payload.serverId) {
+        // Le joueur est hors ligne mais l'agent de son dernier serveur repond encore.
+        setData((previous) => {
+          const agent = previous.agent;
+          if (!agent || agent.serverId !== payload.serverId) return previous;
+          return { ...previous, agent: applyAgentSnapshot(agent, payload) };
+        });
+      }
+    },
+    onSanctionsUpdated: (payload) => {
+      if (data && payload.steamId === data.player.steamId) scheduleReload();
+    },
+    onAgentPresence: (payload) => {
+      if (data?.agent?.serverId === payload.serverId) scheduleReload();
+    },
+    onServerUpdated: (payload) => {
+      if (!payload.serverId || !data) return;
+      const relevant = data.agent?.serverId === payload.serverId || data.player.live?.serverId === payload.serverId;
+      if (relevant) scheduleReload();
+    },
+    onCommandResult: (payload) => {
+      const knownAction = data?.moderationLog?.some(
+        (entry) => entry.kind === 'ACTION' && entry.commandId === payload.commandId,
+      );
+      if (knownAction || data?.player.live?.serverId === payload.serverId) scheduleReload();
+    },
+  });
+  const hasPendingActions = data?.moderationLog?.some(
+    (entry) => entry.kind === 'ACTION' && (entry.status === 'PENDING' || entry.status === 'DELIVERED'),
+  ) ?? false;
+  // command:result n'est diffuse qu'aux porteurs de servers.console. Sans cette
+  // permission, une socket connectee ne suffit pas : on garde le polling tant
+  // qu'une action attend son resultat, uniquement quand l'onglet est visible.
+  const receivesCommandResults = connected && can('servers.console');
+
+  React.useEffect(() => {
+    if (!hasPendingActions || receivesCommandResults) return undefined;
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void reload(true);
+    };
+    const timer = window.setInterval(refresh, 8000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [hasPendingActions, receivesCommandResults, reload]);
+
+  // Repli periodique (evenements manques, expiration des sanctions, onglet masque).
+  React.useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void reload(true);
+    };
+    const timer = window.setInterval(refresh, 15000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [reload]);
+
+  // Sans nouveau heartbeat, l'agent passe hors ligne au bout du seuil serveur.
+  const agentOnline = data?.agent?.online ?? false;
+  const agentLastSeenAt = data?.agent?.lastSeenAt ?? null;
+  const agentOfflineAfterSec = data?.agent?.offlineAfterSec ?? 0;
+  React.useEffect(() => {
+    if (!agentOnline || !agentLastSeenAt || agentOfflineAfterSec <= 0) return undefined;
+    const lastSeenMs = Date.parse(agentLastSeenAt);
+    if (!Number.isFinite(lastSeenMs)) return undefined;
+    const remainingMs = lastSeenMs + agentOfflineAfterSec * 1000 + 1500 - Date.now();
+    const timer = window.setTimeout(() => void reload(true), Math.min(Math.max(0, remainingMs), 2_147_000_000));
+    return () => window.clearTimeout(timer);
+  }, [agentOnline, agentLastSeenAt, agentOfflineAfterSec, reload]);
 
   if (loading && !data) return <LoadingBlock label="Chargement du dossier joueur…" />;
 
@@ -92,6 +247,7 @@ export default function PlayerDetailPage(): React.ReactElement {
               ) : (
                 <Badge tone="muted">Hors ligne</Badge>
               )}
+              <PlayerAgentBadge agent={data.agent} />
               {player.riskScore > 0 ? <Badge tone="warning">Risque {player.riskScore}</Badge> : null}
             </div>
             <p className="mt-0.5 font-mono text-[11px] text-faint">
@@ -102,6 +258,12 @@ export default function PlayerDetailPage(): React.ReactElement {
         </div>
       </div>
 
+      <PlayerAgentNotice
+        agent={data.agent}
+        playerOnline={player.online}
+        canViewServer={can('servers.view')}
+      />
+
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Temps de jeu" value={formatDuration(player.totalPlaytimeSec)} hint="Cumul des sessions closes" icon={<Clock className="h-3.5 w-3.5" />} />
         <StatCard label="Premiere connexion" value={formatDateTime(player.firstSeenAt)} hint="Agent REDCORE" icon={<Users className="h-3.5 w-3.5" />} />
@@ -109,7 +271,13 @@ export default function PlayerDetailPage(): React.ReactElement {
         <StatCard
           label="Metier actuel"
           value={player.live?.job ?? '—'}
-          hint={player.live?.ping !== null && player.live ? `${player.live.ping} ms` : 'hors ligne'}
+          hint={
+            player.live && player.live.ping !== null && player.live.ping !== undefined
+              ? `${player.live.ping} ms`
+              : player.online
+                ? 'ping indisponible'
+                : 'hors ligne'
+          }
           icon={<Gamepad2 className="h-3.5 w-3.5" />}
           tone="accent"
         />
@@ -122,7 +290,9 @@ export default function PlayerDetailPage(): React.ReactElement {
               playerId={id}
               playerName={player.name}
               online={player.online}
+              agentReady={Boolean(data.agent?.online && data.agent.versionSupported)}
               className={showActions ? 'overflow-hidden lg:col-span-3' : 'overflow-hidden lg:col-span-5'}
+              onChanged={scheduleReload}
             />
           ) : null}
 
@@ -136,11 +306,15 @@ export default function PlayerDetailPage(): React.ReactElement {
               }}
               canAct={canAct}
               canSanction={canSanction}
+              agentReady={Boolean(data.agent?.online && data.agent.versionSupported)}
               onSanctionClick={() => setSanctionOpen(true)}
+              onChanged={scheduleReload}
             />
           ) : null}
         </div>
       ) : null}
+
+      <PlayerModerationLogCard entries={data.moderationLog ?? []} onRefresh={() => reload(true)} />
 
       <div className="grid gap-3 lg:grid-cols-3">
         <Card className="lg:col-span-2">
@@ -268,7 +442,7 @@ export default function PlayerDetailPage(): React.ReactElement {
           steamId={player.steamId}
           live={player.live}
           onClose={() => setSanctionOpen(false)}
-          onSaved={() => reload(true)}
+          onSaved={scheduleReload}
         />
       ) : null}
     </div>

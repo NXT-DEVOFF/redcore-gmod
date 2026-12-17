@@ -66,6 +66,7 @@ interface Snapshot {
 @Injectable()
 export class BackupsService {
   private readonly logger = new Logger('Backups');
+  private scheduledRunning = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -374,16 +375,18 @@ export class BackupsService {
 
   @Cron(CronExpression.EVERY_HOUR)
   async scheduledTick(): Promise<void> {
-    const schedule = await this.getSchedule();
-    if (!schedule.enabled) return;
-    const last = await this.prisma.backup.findFirst({
-      where: { status: { in: ['SUCCEEDED', 'VERIFIED'] } },
-      orderBy: { createdAt: 'desc' },
-      select: { createdAt: true },
-    });
-    if (last && Date.now() - last.createdAt.getTime() < schedule.intervalHours * 3_600_000) return;
-
+    if (this.scheduledRunning) return;
+    this.scheduledRunning = true;
     try {
+      const schedule = await this.getSchedule();
+      if (!schedule.enabled) return;
+      const last = await this.prisma.backup.findFirst({
+        where: { status: { in: ['SUCCEEDED', 'VERIFIED'] } },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      });
+      if (last && Date.now() - last.createdAt.getTime() < schedule.intervalHours * 3_600_000) return;
+
       const actor = await this.prisma.user.findFirst({
         where: { status: 'ACTIVE' },
         orderBy: { createdAt: 'asc' },
@@ -423,6 +426,8 @@ export class BackupsService {
       }
     } catch (error) {
       this.logger.warn(`Sauvegarde planifiee impossible : ${String(error)}`);
+    } finally {
+      this.scheduledRunning = false;
     }
   }
 

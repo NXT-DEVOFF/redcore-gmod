@@ -2,7 +2,13 @@
 
 import * as React from 'react';
 import { io, type Socket } from 'socket.io-client';
-import type { AgentMetrics, LivePlayer, NotificationEvent } from '@redcore/shared';
+import type {
+  AgentMetrics,
+  AgentPresenceEvent,
+  NotificationEvent,
+  PlayersUpdatedEvent,
+  SanctionsUpdatedEvent,
+} from '@redcore/shared';
 import { api } from './api';
 import { useSession } from './session';
 
@@ -10,7 +16,9 @@ export interface RealtimeHandlers {
   onNotification?: (notification: NotificationEvent) => void;
   onServerUpdated?: (payload: { serverId?: string; status?: string; reason?: string }) => void;
   onMetrics?: (payload: { serverId: string; metrics: AgentMetrics }) => void;
-  onPlayers?: (payload: { serverId: string; players: LivePlayer[] }) => void;
+  onPlayers?: (payload: PlayersUpdatedEvent) => void;
+  onSanctionsUpdated?: (payload: SanctionsUpdatedEvent) => void;
+  onAgentPresence?: (payload: AgentPresenceEvent) => void;
   onConsoleLine?: (payload: {
     serverId: string;
     stream: string;
@@ -111,8 +119,14 @@ export function useRealtime(
         socket.on('server:metrics', (payload: { serverId: string; metrics: AgentMetrics }) =>
           handlersRef.current.onMetrics?.(payload),
         );
-        socket.on('players:updated', (payload: { serverId: string; players: LivePlayer[] }) =>
+        socket.on('players:updated', (payload: PlayersUpdatedEvent) =>
           handlersRef.current.onPlayers?.(payload),
+        );
+        socket.on('sanctions:updated', (payload: SanctionsUpdatedEvent) =>
+          handlersRef.current.onSanctionsUpdated?.(payload),
+        );
+        socket.on('agent:presence', (payload: AgentPresenceEvent) =>
+          handlersRef.current.onAgentPresence?.(payload),
         );
         socket.on(
           'console:line',

@@ -140,8 +140,21 @@ function restartApi(string $root): array
     foreach ($killed as $pid) {
         @exec('kill ' . $pid . ' 2>&1');
     }
-    usleep(900000);
+    // L'API fait un arret propre (fermeture HTTP + Prisma + Redis) qui peut
+    // prendre jusqu'a 10 s : attendre avant de conclure, puis forcer si besoin.
+    $deadline = microtime(true) + 12.0;
     $remaining = apiPids();
+    while ($remaining !== [] && microtime(true) < $deadline) {
+        usleep(250000);
+        $remaining = apiPids();
+    }
+    if ($remaining !== []) {
+        foreach ($remaining as $pid) {
+            @exec('kill -9 ' . $pid . ' 2>&1');
+        }
+        usleep(300000);
+        $remaining = apiPids();
+    }
     if ($remaining !== []) {
         throw new RuntimeException('API toujours active apres arret: ' . implode(', ', $remaining));
     }
