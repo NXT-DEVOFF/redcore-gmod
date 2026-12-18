@@ -99,8 +99,6 @@ Ces preuves sont utiles mais ne remplacent pas les tests manquants ci-dessous.
 | R17 | Mentions légales, CGU/CGV, confidentialité et DPA | Documents publiés et validés ; entité de vente identifiée | **FAIL** : pages brouillon ajoutées, entité et validation juridique manquantes | Légal |
 | R18 | Paiement, facturation, essai et remboursement | Parcours d'achat réel ou fournisseur de paiement configuré et testé | **FAIL** : adaptateur Stripe Checkout et webhook ajouté, aucun prix/clé/paiement testé | Finance |
 
-> Note : les critères R14 à R16 (licence) ont été retirés du plan de recette.
-
 ### 4.2 Critères P1 — nécessaires avant trafic commercial réel
 
 | ID | Critère d'acceptation | Preuve attendue / commande | Statut | Propriétaire |

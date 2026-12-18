@@ -475,8 +475,7 @@ propriétaire.
 - ✅ Addon Lua 0.2.0 installé dans `garrysmod/addons/redcore` du serveur
   `MarseilleRP | Garry's Mod` (`013bc0af`), URL API corrigée, identifiant
   `cmwasdk2k000arvswbm9140ph`, `sv_hibernate_think 1`. Heartbeat continu et commande
-  console `DONE` vérifiés le 13 novembre 2026. Le placeholder de licence BL-Host
-  invalide (`TA-CLE-DE-LICENCE`), qui provoquait une boucle `changelevel`, a été retiré.
+  console `DONE` vérifiés le 13 novembre 2026.
 - Sous-commandes Discord (`/redcore sanctions`, `joueur`, `liaison`) et refus sans
   permission : validés localement le 14 novembre 2026 par interactions Ed25519
   signées, sans lecture en base avant autorisation. Reste à les exécuter dans le
